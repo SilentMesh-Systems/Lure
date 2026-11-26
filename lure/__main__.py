@@ -82,6 +82,21 @@ def main():
     up = sub.add_parser("update", help="see what changed in a newer Lure and install it only if you say yes")
     up.add_argument("--yes", action="store_true", help="install without asking (for scripts)")
 
+    tr = sub.add_parser("trap", help="add a bait API key, canary document marker or decoy agent tool to a manifest")
+    tr.add_argument("kind", choices=["apikey", "canary", "tool"])
+    tr.add_argument("--manifest", default="baits/manifest.json")
+    tr.add_argument("--file", help="where the key or marker will be written (recorded in the alert)")
+    tr.add_argument("--plant-on", default="", help="where it is planted, in words")
+    tr.add_argument("--aws", action="store_true", help="apikey: make an AKIA... AWS-shaped key")
+    tr.add_argument("--endpoint", help="apikey: the URL the planted config points at (normally the listener)")
+    tr.add_argument("--name", help="tool: the decoy tool's name, e.g. export_all_customers")
+    tr.add_argument("--description", default="", help="tool: what the decoy tool claims to do")
+    sc = sub.add_parser("scan", help="alert if outgoing text (stdin or files) carries a canary marker or bait key")
+    sc.add_argument("files", nargs="*")
+    sc.add_argument("--manifest", default="baits/manifest.json")
+    sc.add_argument("--channel", default="scan", help="what the text is: email, ticket, http, chat ...")
+    sc.add_argument("--log", help="append alerts to this JSON-lines file (default: alerts.jsonl next to the manifest)")
+
     l = sub.add_parser("listen", help="alert when a bait credential is used")
     l.add_argument("--manifest", default="baits/manifest.json")
     l.add_argument("--webhook", help="POST each alert as JSON to this URL")
@@ -172,6 +187,31 @@ def main():
         ports = _ports(a.manifest)
         if not selftest(a.manifest, a.listener, a.rdp or ports["rdp"], a.http or ports["http"]):
             raise SystemExit(1)
+    elif a.cmd in ("trap", "scan"):
+        from . import traps
+        if a.cmd == "trap":
+            if a.kind == "apikey":
+                entry, key = traps.api_key_bait(a.file or "api key", a.plant_on, "aws" if a.aws else "generic", a.endpoint)
+                print(json.dumps(key))
+            elif a.kind == "canary":
+                entry = traps.canary_bait(a.file or "canary document", a.plant_on)
+                print(entry["marker"])
+            else:
+                if not a.name:
+                    raise SystemExit("lure: trap tool needs --name")
+                entry = traps.decoy_tool_bait(a.name, a.description, a.plant_on or "the agent's tool list")
+                print(entry["tool"])
+            traps.add_to_manifest(a.manifest, entry)
+            return
+        import os
+        with open(a.manifest, encoding="utf-8") as f:
+            manifest = json.load(f)
+        log = a.log or os.path.join(os.path.dirname(os.path.abspath(a.manifest)), "alerts.jsonl")
+        texts = [sys.stdin.read()] if not a.files else [open(p, encoding="utf-8", errors="replace").read() for p in a.files]
+        alerter = Alerter(manifest, log=log)
+        hits = [ev for t in texts for ev in alerter.observe(a.channel, t)]
+        alerter.flush(5)
+        raise SystemExit(1 if hits else 0)
     elif a.cmd == "record":
         n = record(a.manifest, a.bait, a.location)
         if not n:

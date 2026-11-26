@@ -44,6 +44,14 @@ def _how(ev):
         return f"Someone looked up the server name written in {f}, as if to connect to it."
     if s == "aws":
         return f"Someone called AWS with the access key stored in {f}."
+    if s == "tool":
+        return (f"An AI agent or script called the decoy tool {u[5:]}. Nothing legitimate needs it, so whatever "
+                "is driving the agent (often instructions hidden in a document, email or web page) turned it.")
+    if s.startswith("egress:"):
+        what = "the bait API key" if not (u or "").startswith("^") else "the canary marker"
+        return f"Text containing {what} from {f} was sent out through {s[7:]}."
+    if ev.get("bait_kind") == "apikey":
+        return f"Someone presented the API key stored in {f} to the listener."
     if s == "rdp":
         return f"Someone opened {f} and tried Remote Desktop as {u}."
     if s == "openvpn":
@@ -85,6 +93,10 @@ def attack(ev):
         return ("T1133", "External Remote Services")
     if s == "aws":
         return ("T1078.004", "Valid Accounts: Cloud Accounts")
+    if s == "tool":
+        return ("AML.T0053", "AI Agent Tool Invocation (MITRE ATLAS)")
+    if s.startswith("egress:"):
+        return ("T1048", "Exfiltration Over Alternative Protocol")
     if s.startswith("log:"):
         return ("T1078", "Valid Accounts")
     if f.endswith(".csv") or f == "bookmarks.html":

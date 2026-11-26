@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from . import traps
 from .explain import explain, short_who
 
 RDP_COOKIE = re.compile(rb"Cookie: mstshash=([^\r\n]+)")
@@ -82,6 +83,9 @@ def parse_http(data):
     m = HTTP_DIGEST_USER.search(head)
     if m:
         return m.group(1).decode("utf-8", "replace")
+    key = traps.api_key_in_headers(head)
+    if key:
+        return key
     if body.strip():
         user = _login_from_body(head, body)
         if user:
@@ -92,6 +96,9 @@ def parse_http(data):
         user = _login_from_fields(urllib.parse.parse_qs(query.decode("utf-8", "replace")))
         if user:
             return user
+    key = traps.api_key_in_fields(head, body)
+    if key:
+        return key
     # A token in the path: QR codes and bookmarks carry no login, only a URL.
     p = HTTP_PATH_TOKEN.search(head)
     return ("~" + p.group(1).decode().lower()) if p else None
@@ -386,12 +393,20 @@ class Alerter:
                     if bait and service == "dns" else
                     "an AWS bait key was used: someone found it and called AWS with it"
                     if bait and service == "aws" else
+                    "a decoy tool was called: no legitimate task uses it, so an agent or script was turned"
+                    if bait and service == "tool" else
+                    "a canary document or bait key left through " + service[7:] + ": someone copied it out"
+                    if bait and service.startswith("egress:") else
+                    "a bait API key was presented to the listener: someone found it and tried it"
+                    if bait and bait.get("service") == "apikey" else
                     "a retired bait was used: it was taken before the last rotation and is still being tried"
                     if bait and bait.get("retired") else
                     "a bait credential was used: someone found and tried it" if bait else
                     "an unknown login was tried on the listener host, which nothing legitimate uses" if username else
                     "a connection reached the listener host, which nothing legitimate uses"),
         }
+        if bait and bait.get("service") in ("apikey", "canary", "tool"):
+            ev["bait_kind"] = bait["service"]
         if source_detail:
             ev["detail"] = source_detail
         if self.demo:
@@ -470,6 +485,29 @@ class Alerter:
                 held[1].cancel()
         self._emit(ev)
         return ev
+
+    def observe(self, channel, text, src_ip="127.0.0.1", now=None, source_detail=None):
+        """Call with anything about to leave (an email, ticket, HTTP body, chat message). Alerts when a canary
+        marker or a bait API key is in it. Returns the alerts raised."""
+        out = []
+        for b in traps.scan(text, self.manifest.get("baits", [])):
+            detail = dict(source_detail or {}, channel=channel)
+            ex = traps.excerpt(text, b)
+            if ex:
+                detail["excerpt"] = ex[:200]
+            ev = self.event("egress:" + channel, src_ip, 0, b["username"], now=now, source_detail=detail)
+            if ev:
+                out.append(ev)
+        return out
+
+    def tool_called(self, name, arguments=None, src_ip="127.0.0.1", now=None, source_detail=None):
+        """Call when an agent invokes a decoy tool. Unknown tool names raise nothing."""
+        if ("tool:" + name) not in self.by_user:
+            return None
+        detail = dict(source_detail or {})
+        if arguments is not None:
+            detail["arguments"] = json.dumps(arguments, default=str)[:500]
+        return self.event("tool", src_ip, 0, "tool:" + name, now=now, source_detail=detail or None)
 
     def _flood_event(self, now, src_ip, src_port):
         """One alert when the low-value budget runs out: a burst like this can be an attempt to hide a real login."""

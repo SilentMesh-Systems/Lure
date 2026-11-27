@@ -259,3 +259,13 @@ class DecoyMcpTest(unittest.TestCase):
             with open(log) as f:
                 ev = json.loads(f.readline())
             self.assertEqual((ev["severity"], ev["service"], ev["detail"]["via"]), ("high", "tool", "mcp"))
+
+
+class DevVersionTest(unittest.TestCase):
+    def test_dev_builds_order_and_still_see_updates(self):
+        from lure.update import newest, parse
+        order = ["0.1.0.dev1", "0.1.0a1", "0.1.0b4", "0.1.0b5.dev0", "0.1.0b5", "0.1.0rc1", "0.1.0", "0.1.1"]
+        self.assertEqual(sorted(order, key=parse), order)
+        rel = {"0.1.0b4": [{}], "0.1.0b5": [{}]}
+        self.assertEqual(newest(rel, current="0.1.0b5.dev0"), "0.1.0b5")
+        self.assertIsNone(newest({"0.1.0b4": [{}]}, current="0.1.0b5.dev0"))

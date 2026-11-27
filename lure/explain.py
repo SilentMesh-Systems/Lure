@@ -59,7 +59,7 @@ def _how(ev):
     if s == "openvpn":
         return f"Someone used the VPN profile {f} to connect."
     if u and u.startswith("~"):
-        return f"Someone opened the link in {f} (a QR scan or a bookmark click)."
+        return f"Someone opened the link in {f} (a document link, bookmark or QR code)."
     return f"Someone read {f}, copied the login {u} and tried it."
 
 

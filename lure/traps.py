@@ -118,6 +118,12 @@ def scan(text, baits):
         svc = b.get("service")
         if svc == "canary" and b.get("marker") and b["marker"].upper() in up:
             hits.append(b)
+        elif svc in ("http", "rdp", "openvpn"):
+            # A bait login name is invented and unique: seeing it leave means the bait file was copied out.
+            u = b.get("username") or ""
+            if len(u) >= 8 and not u.startswith(("~", "^", "tool:")) and \
+                    re.search(r"(?<![\w.@-])" + re.escape(u) + r"(?![\w@-])", text):
+                hits.append(b)
         elif svc == "apikey":
             if b["username"] in text:
                 hits.append(b)

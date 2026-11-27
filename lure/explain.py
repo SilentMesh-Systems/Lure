@@ -48,7 +48,8 @@ def _how(ev):
         return (f"An AI agent or script called the decoy tool {u[5:]}. Nothing legitimate needs it, so whatever "
                 "is driving the agent (often instructions hidden in a document, email or web page) turned it.")
     if s.startswith("egress:"):
-        what = "the bait API key" if not (u or "").startswith("^") else "the canary marker"
+        what = ("the canary marker" if (u or "").startswith("^") else
+                "the bait API key" if ev.get("bait_kind") == "apikey" else f"the bait login {u}")
         return f"Text containing {what} from {f} was sent out through {s[7:]}."
     if ev.get("bait_kind") == "apikey":
         return f"Someone presented the API key stored in {f} to the listener."

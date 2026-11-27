@@ -102,6 +102,12 @@ class CanaryTest(unittest.TestCase):
         self.assertEqual([h["username"] for h in hits], [self.key["key_id"]])
         self.assertEqual(traps.scan("x" * 3_000_000 + mk, self.m["baits"]), [])     # scan is size-capped
 
+    def test_bait_login_name_leaving_is_caught_but_not_inside_other_words(self):
+        hits = traps.scan("system,url,user\nportal,http://x/login,svc_backup_adm,Pw1\n", self.m["baits"])
+        self.assertEqual([h["username"] for h in hits], ["svc_backup_adm"])
+        self.assertEqual(traps.scan("svc_backup_adm2 and mysvc_backup_adm and svc_backup_adm@corp.test",
+                                    self.m["baits"]), [])
+
     def test_observe_alerts_once_per_source_and_explains(self):
         out = []
         a = Alerter(self.m, out=out.append)

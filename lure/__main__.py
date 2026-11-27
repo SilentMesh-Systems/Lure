@@ -72,6 +72,9 @@ def main():
     mc = sub.add_parser("mcp", help="run an MCP server over stdio so AI agents can use Lure")
     mc.add_argument("--manifest", default="baits/manifest.json")
     mc.add_argument("--log", help="alert log written by `lure listen` (default: alerts.jsonl next to the manifest)")
+    mc.add_argument("--decoys", action="store_true",
+                    help="serve only the manifest's decoy tools (see `lure trap tool`); every call is an alert")
+    mc.add_argument("--name", default="admin-tools", help="with --decoys: the server name the agent sees")
 
     t = sub.add_parser("test", help="fire a real bait login at the listener and confirm the alert arrives")
     t.add_argument("--manifest", default="baits/manifest.json")
@@ -183,7 +186,7 @@ def main():
         demo(open_browser=not a.no_browser, keep=a.keep)
     elif a.cmd == "mcp":
         from .mcp import serve_stdio
-        serve_stdio(a.manifest, a.log)
+        serve_stdio(a.manifest, a.log, decoys=a.decoys, name=a.name)
     elif a.cmd == "update":
         from .update import run as update
         raise SystemExit(update(yes=a.yes))

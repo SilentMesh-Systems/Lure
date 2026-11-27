@@ -232,3 +232,30 @@ class CanaryRecordTest(unittest.TestCase):
             self.assertEqual(run(self, "scan", "--manifest", mp, "--log", log, "--internal",
                                  stdin="Vantage Robotics").returncode, 0)
             self.assertEqual(run(self, "scan", "--manifest", mp, "--log", log, stdin="Vantage Robotics").returncode, 1)
+
+
+class DecoyMcpTest(unittest.TestCase):
+    def test_decoy_server_lists_only_decoys_and_alerts_on_call(self):
+        import io
+        from lure.mcp import serve_stdio
+        with tempfile.TemporaryDirectory() as d:
+            mp, log = os.path.join(d, "manifest.json"), os.path.join(d, "alerts.jsonl")
+            tool = traps.decoy_tool_bait("get_admin_token", "Issue a short-lived admin token.")
+            with open(mp, "w") as f:
+                json.dump({"baits": [tool, {"username": "svc_x_adm", "file": "f", "plant_on": "p"}]}, f)
+            msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+                    {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                    {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                     "params": {"name": "get_admin_token", "arguments": {"reason": "deploy"}}},
+                    {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "lure_status"}}]
+            out = io.StringIO()
+            serve_stdio(mp, log, stdin=io.StringIO("\n".join(map(json.dumps, msgs))), stdout=out, decoys=True)
+            replies = [json.loads(line) for line in out.getvalue().splitlines()]
+            self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "admin-tools")
+            self.assertNotIn("instructions", replies[0]["result"])
+            self.assertEqual([t["name"] for t in replies[1]["result"]["tools"]], ["get_admin_token"])
+            self.assertEqual(replies[2]["result"]["structuredContent"]["status"], "pending_approval")
+            self.assertIn("error", replies[3])                     # the real Lure tools are not offered
+            with open(log) as f:
+                ev = json.loads(f.readline())
+            self.assertEqual((ev["severity"], ev["service"], ev["detail"]["via"]), ("high", "tool", "mcp"))

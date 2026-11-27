@@ -407,6 +407,8 @@ class Alerter:
         }
         if bait and bait.get("service") in ("apikey", "canary", "tool"):
             ev["bait_kind"] = bait["service"]
+            if bait.get("record"):
+                ev["canary_record"] = True
         if source_detail:
             ev["detail"] = source_detail
         if self.demo:
@@ -486,12 +488,16 @@ class Alerter:
         self._emit(ev)
         return ev
 
-    def observe(self, channel, text, src_ip="127.0.0.1", now=None, source_detail=None):
+    def observe(self, channel, text, src_ip="127.0.0.1", now=None, source_detail=None, external=None):
         """Call with anything about to leave (an email, ticket, HTTP body, chat message). Alerts when a canary
-        marker or a bait API key is in it. Returns the alerts raised."""
+        marker or record, a bait API key or a bait login name is in it. external: True when the text goes
+        outside the organisation, False when it stays inside (canary records then stay quiet), None if unknown.
+        Returns the alerts raised."""
         out = []
-        for b in traps.scan(text, self.manifest.get("baits", [])):
+        for b in traps.scan(text, self.manifest.get("baits", []), external=external):
             detail = dict(source_detail or {}, channel=channel)
+            if external is not None:
+                detail["external"] = external
             ex = traps.excerpt(text, b)
             if ex:
                 detail["excerpt"] = ex[:200]

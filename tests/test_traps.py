@@ -187,3 +187,48 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CanaryRecordTest(unittest.TestCase):
+    def setUp(self):
+        self.rec = traps.canary_record_bait("CRM: customers", "the CRM", ["Vantage Robotics", "ops@vantagerobotics.test"])
+        self.m = {"baits": [self.rec]}
+
+    def test_validation(self):
+        with self.assertRaises(ValueError):
+            traps.canary_record_bait("CRM", "x", ["short"])
+        with self.assertRaises(ValueError):
+            traps.canary_record_bait("CRM", "x", [])
+
+    def test_any_marker_leaving_is_caught_even_partially(self):
+        self.assertEqual(traps.scan("customer: VANTAGE ROBOTICS, tier gold", self.m["baits"], external=True), [self.rec])
+        self.assertEqual(traps.scan("contact ops@vantagerobotics.test", self.m["baits"]), [self.rec])
+        self.assertEqual(traps.scan("customer: Granite Bank", self.m["baits"], external=True), [])
+
+    def test_internal_use_is_quiet_but_documents_are_not(self):
+        doc = traps.canary_bait("deal.docx", "share")
+        baits = [self.rec, doc]
+        self.assertEqual(traps.scan("Vantage Robotics ticket routed to Security", baits, external=False), [])
+        self.assertEqual(traps.scan("REF " + doc["marker"], baits, external=False), [doc])
+
+    def test_observe_alert_and_explanation(self):
+        out = []
+        a = Alerter(self.m, out=out.append)
+        self.assertEqual(a.observe("email", "Vantage Robotics: SSO broken", external=False), [])
+        ev = a.observe("email", "Tickets: Vantage Robotics: SSO broken", external=True,
+                       source_detail={"to": "soc@mssp.example"})[0]
+        self.assertEqual((ev["severity"], ev["service"], ev.get("canary_record")), ("high", "egress:email", True))
+        self.assertTrue(ev["detail"]["external"])
+        self.assertIn("Vantage Robotics", ev["detail"]["excerpt"])
+        self.assertIn("canary record", ev["explain"]["how"])
+
+    def test_cli_record_and_internal_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            mp, log = os.path.join(d, "manifest.json"), os.path.join(d, "alerts.jsonl")
+            with open(mp, "w") as f:
+                json.dump({"baits": []}, f)
+            run = CliTest._lure
+            self.assertEqual(run(self, "trap", "canary", "--manifest", mp, "--record", "Vantage Robotics").returncode, 0)
+            self.assertEqual(run(self, "scan", "--manifest", mp, "--log", log, "--internal",
+                                 stdin="Vantage Robotics").returncode, 0)
+            self.assertEqual(run(self, "scan", "--manifest", mp, "--log", log, stdin="Vantage Robotics").returncode, 1)

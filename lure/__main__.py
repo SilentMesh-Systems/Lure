@@ -91,10 +91,15 @@ def main():
     tr.add_argument("--endpoint", help="apikey: the URL the planted config points at (normally the listener)")
     tr.add_argument("--name", help="tool: the decoy tool's name, e.g. export_all_customers")
     tr.add_argument("--description", default="", help="tool: what the decoy tool claims to do")
+    tr.add_argument("--record", nargs="+", metavar="VALUE",
+                    help="canary: make a canary *record* instead of a document marker; give its distinctive values "
+                         "(company name, contact address, record id). Alerts only when they leave the organisation")
     sc = sub.add_parser("scan", help="alert if outgoing text (stdin or files) carries a canary marker or bait key")
     sc.add_argument("files", nargs="*")
     sc.add_argument("--manifest", default="baits/manifest.json")
     sc.add_argument("--channel", default="scan", help="what the text is: email, ticket, http, chat ...")
+    sc.add_argument("--internal", action="store_true",
+                    help="the text stays inside the organisation (canary records do not alert)")
     sc.add_argument("--log", help="append alerts to this JSON-lines file (default: alerts.jsonl next to the manifest)")
 
     l = sub.add_parser("listen", help="alert when a bait credential is used")
@@ -193,6 +198,9 @@ def main():
             if a.kind == "apikey":
                 entry, key = traps.api_key_bait(a.file or "api key", a.plant_on, "aws" if a.aws else "generic", a.endpoint)
                 print(json.dumps(key))
+            elif a.kind == "canary" and a.record:
+                entry = traps.canary_record_bait(a.file or "canary record", a.plant_on, a.record)
+                print(entry["username"][1:])
             elif a.kind == "canary":
                 entry = traps.canary_bait(a.file or "canary document", a.plant_on)
                 print(entry["marker"])
@@ -209,7 +217,7 @@ def main():
         log = a.log or os.path.join(os.path.dirname(os.path.abspath(a.manifest)), "alerts.jsonl")
         texts = [sys.stdin.read()] if not a.files else [open(p, encoding="utf-8", errors="replace").read() for p in a.files]
         alerter = Alerter(manifest, log=log)
-        hits = [ev for t in texts for ev in alerter.observe(a.channel, t)]
+        hits = [ev for t in texts for ev in alerter.observe(a.channel, t, external=not a.internal)]
         alerter.flush(5)
         raise SystemExit(1 if hits else 0)
     elif a.cmd == "record":

@@ -106,8 +106,34 @@ def api_key_in_fields(head, body=b""):
     return None
 
 
-def scan(text, baits):
-    """Bait entries whose canary marker or API key (id or secret) appears in text."""
+def canary_record_bait(system, plant_on, markers, record_id=None, internal_ok=True):
+    """A canary *record*: a fake row inside a real business system (a customer in the CRM, a ticket, an invoice,
+    a wiki line). Ordinary work may touch it, so by default it alerts only when its data leaves the
+    organisation (internal_ok); a copy sent to an outside address, an outside API or a paste site is the signal.
+
+    markers: the record's distinctive values (company name, contact address, record id). Any one of them in
+    outgoing text raises the alert, so a partial copy (just the name, or just the id) is still caught. Each
+    must be at least 8 characters and invented for this record."""
+    markers = [m.strip() for m in markers if m and m.strip()]
+    if not markers or any(len(m) < 8 for m in markers):
+        raise ValueError("canary records need at least one marker, each 8+ characters")
+    rid = record_id or new_marker()
+    return {"file": system, "service": "canary", "username": "^" + rid, "plant_on": plant_on, "leads_to": [],
+            "location": None, "record": True, "markers": markers, "internal_ok": bool(internal_ok)}
+
+
+def _canary_hit(b, up):
+    if b.get("marker") and b["marker"].upper() in up:
+        return b["marker"]
+    for m in b.get("markers", ()):
+        if m.upper() in up:
+            return m
+    return None
+
+
+def scan(text, baits, external=None):
+    """Bait entries whose canary marker or record, API key (id or secret) or bait login name appears in text.
+    external=False (the text stays inside the organisation) skips canary records marked internal_ok."""
     text = (text or "")[:MAX_SCAN]
     if not text:
         return []
@@ -116,8 +142,11 @@ def scan(text, baits):
     hits = []
     for b in baits:
         svc = b.get("service")
-        if svc == "canary" and b.get("marker") and b["marker"].upper() in up:
-            hits.append(b)
+        if svc == "canary":
+            if b.get("internal_ok") and external is False:
+                continue
+            if _canary_hit(b, up):
+                hits.append(b)
         elif svc in ("http", "rdp", "openvpn"):
             # A bait login name is invented and unique: seeing it leave means the bait file was copied out.
             u = b.get("username") or ""
@@ -137,8 +166,9 @@ def scan(text, baits):
 
 
 def excerpt(text, b, width=60):
-    needle = b.get("marker") or b["username"]
-    i = (text or "").upper().find(needle.upper())
+    up = (text or "").upper()
+    needle = _canary_hit(b, up) or b["username"]
+    i = up.find(needle.upper())
     if i < 0:
         return None
     return text[max(0, i - width):i + len(needle) + width].replace("\n", " ")

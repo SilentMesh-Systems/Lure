@@ -22,6 +22,15 @@ def free_port():
         return s.getsockname()[1]
 
 
+def free_udp_port():
+    """A UDP port the OS just handed out, bound the way the DNS listener binds (all interfaces). A TCP-free port
+    is not necessarily usable for UDP: Windows reserves UDP port ranges (e.g. for Hyper-V), which made the DNS test
+    fail at random in CI with 'access forbidden'."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("0.0.0.0", 0))
+        return s.getsockname()[1]
+
+
 class GenerateTest(unittest.TestCase):
     def test_link_tokens_never_reuse_a_retired_one(self):
         """Regression: after rotate, the QR or bookmark token could equal a retired one (seen in CI as
@@ -476,7 +485,7 @@ class DnsTest(unittest.TestCase):
             b = next(b for b in m["baits"] if b["service"] == "dns")
             out = []
             a = Alerter(m, out=out.append)
-            port = free_port()
+            port = free_udp_port()
 
             def query(name):
                 q = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00"
@@ -485,7 +494,15 @@ class DnsTest(unittest.TestCase):
                 return q + b"\x00\x00\x01\x00\x01"
 
             async def scenario():
-                t = await serve(a, "backup.example.com", port)
+                nonlocal port
+                for attempt in range(5):     # another process may take the port between picking and binding it
+                    try:
+                        t = await serve(a, "backup.example.com", port)
+                        break
+                    except SystemExit:
+                        if attempt == 4:
+                            raise
+                        port = free_udp_port()
                 loop = asyncio.get_running_loop()
                 cli, _ = await loop.create_datagram_endpoint(asyncio.DatagramProtocol, remote_addr=("127.0.0.1", port))
                 cli.sendto(query(f"{b['dns_label']}.backup.example.com"))

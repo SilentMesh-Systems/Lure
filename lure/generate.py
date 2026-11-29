@@ -363,14 +363,18 @@ def generate(listener, out_dir, site="site", vpn_count=1, vpn_port=1194, profile
 
     # 7. A QR code on an "IT helpdesk" notice: scanning it opens a URL with a token.
     from .qr import encode, to_png
-    qr_label = _rng.choice(["vpn-setup", "wifi-guest", "helpdesk", "mfa-reset"]) + "-" + str(_rng.randint(10, 99))
+    # Link tokens go through the same uniqueness check as usernames: after `lure rotate`, a new token must never
+    # equal a retired one, or an alert could not say which bait was used.
+    qr_label = names._unique(lambda: "~" + _rng.choice(["vpn-setup", "wifi-guest", "helpdesk", "mfa-reset"]) + "-"
+                             + str(_rng.randint(10, 99)))[1:]
     qr_name = _rng.choice(p.get("qr_names") or ["IT helpdesk - scan to set up VPN.png", "guest wifi QR (print).png", "MFA reset QR - IT.png"])
     to_png(encode(f"{web}/q/{qr_label}"), os.path.join(out_dir, qr_name), scale=10)
     files.append(qr_name)
     add(qr_name, "http", "~" + qr_label, "printed on a notice board, or in a shared Pictures folder", path_token=qr_label)
 
     # 8. Browser bookmarks: an exported favourites file with admin consoles in it.
-    bm_label = _rng.choice(["admin-console", "backup-portal", "firewall-ui", "hypervisor"]) + "-" + str(_rng.randint(10, 99))
+    bm_label = names._unique(lambda: "~" + _rng.choice(["admin-console", "backup-portal", "firewall-ui", "hypervisor"])
+                             + "-" + str(_rng.randint(10, 99)))[1:]
     bm_name = "bookmarks.html"
     links = [(f"{title} (admin)", f"{web}{path}") for title, path, _ in p["systems"]]
     links.insert(1, ("Admin console (do not share)", f"{web}/go/{bm_label}"))

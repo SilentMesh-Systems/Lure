@@ -23,6 +23,28 @@ def free_port():
 
 
 class GenerateTest(unittest.TestCase):
+    def test_link_tokens_never_reuse_a_retired_one(self):
+        """Regression: after rotate, the QR or bookmark token could equal a retired one (seen in CI as
+        '~firewall-ui-94'). With every token but one retired, the new set must pick the free one."""
+        qr = ["vpn-setup", "wifi-guest", "helpdesk", "mfa-reset"]
+        bm = ["admin-console", "backup-portal", "firewall-ui", "hypervisor"]
+        retired = [{"username": f"~{b}-{n}", "file": "old", "plant_on": "x", "retired": True}
+                   for b in qr + bm for n in range(10, 100) if (b, n) not in {("helpdesk", 42), ("hypervisor", 17)}]
+        with tempfile.TemporaryDirectory() as d:
+            m = generate("10.0.5.20", d, retired=retired)
+        tokens = {b["username"] for b in m["baits"] if b["username"].startswith("~") and not b.get("retired")}
+        self.assertEqual(tokens, {"~helpdesk-42", "~hypervisor-17"})
+
+    def test_link_tokens_still_generate_when_every_short_token_is_retired(self):
+        words = ["vpn-setup", "wifi-guest", "helpdesk", "mfa-reset", "admin-console", "backup-portal",
+                 "firewall-ui", "hypervisor"]
+        retired = [{"username": f"~{w}-{n}", "file": "old", "plant_on": "x"} for w in words for n in range(10, 100)]
+        with tempfile.TemporaryDirectory() as d:
+            m = generate("10.0.5.20", d, retired=retired)
+        new = [b["username"] for b in m["baits"] if b["username"].startswith("~") and not b.get("retired")]
+        self.assertEqual(len(new), 2)
+        self.assertTrue(all(int(t.rsplit("-", 1)[1]) >= 100 for t in new), new)
+
     def test_bait_set_is_complete_unique_and_valid(self):
         with tempfile.TemporaryDirectory() as d:
             m = generate("10.0.5.20", d)

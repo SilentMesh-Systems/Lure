@@ -111,13 +111,24 @@ class _Names:
     def __init__(self, taken=()):
         self.taken = set(taken)
 
-    def _unique(self, make):
+    def _unique(self, make, every=()):
+        """A random name from make() not already taken. If random picks keep colliding, walk every candidate in
+        order (every), so a long rotation history can never make generation fail."""
         for _ in range(500):
             name = make()
             if name not in self.taken:
                 self.taken.add(name)
                 return name
+        for name in every:
+            if name not in self.taken:
+                self.taken.add(name)
+                return name
         raise RuntimeError("could not find a unique username")
+
+    def token(self, words):
+        """A link token like 'helpdesk-42' (stored as '~helpdesk-42'), unique against this and retired sets."""
+        return self._unique(lambda: f"~{_rng.choice(words)}-{_rng.randint(10, 99)}",
+                            every=(f"~{w}-{n}" for n in range(10, 10000) for w in words))[1:]
 
     def person(self, role="adm"):
         return self._unique(lambda: f"{_rng.choice(FIRST)}.{_rng.choice(SURNAMES)}"
@@ -365,16 +376,14 @@ def generate(listener, out_dir, site="site", vpn_count=1, vpn_port=1194, profile
     from .qr import encode, to_png
     # Link tokens go through the same uniqueness check as usernames: after `lure rotate`, a new token must never
     # equal a retired one, or an alert could not say which bait was used.
-    qr_label = names._unique(lambda: "~" + _rng.choice(["vpn-setup", "wifi-guest", "helpdesk", "mfa-reset"]) + "-"
-                             + str(_rng.randint(10, 99)))[1:]
+    qr_label = names.token(["vpn-setup", "wifi-guest", "helpdesk", "mfa-reset"])
     qr_name = _rng.choice(p.get("qr_names") or ["IT helpdesk - scan to set up VPN.png", "guest wifi QR (print).png", "MFA reset QR - IT.png"])
     to_png(encode(f"{web}/q/{qr_label}"), os.path.join(out_dir, qr_name), scale=10)
     files.append(qr_name)
     add(qr_name, "http", "~" + qr_label, "printed on a notice board, or in a shared Pictures folder", path_token=qr_label)
 
     # 8. Browser bookmarks: an exported favourites file with admin consoles in it.
-    bm_label = names._unique(lambda: "~" + _rng.choice(["admin-console", "backup-portal", "firewall-ui", "hypervisor"])
-                             + "-" + str(_rng.randint(10, 99)))[1:]
+    bm_label = names.token(["admin-console", "backup-portal", "firewall-ui", "hypervisor"])
     bm_name = "bookmarks.html"
     links = [(f"{title} (admin)", f"{web}{path}") for title, path, _ in p["systems"]]
     links.insert(1, ("Admin console (do not share)", f"{web}/go/{bm_label}"))

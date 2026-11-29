@@ -282,6 +282,15 @@ Alerts from the same source address are joined into a path on the dashboard, old
 
 The same source, service and username alert once per 10 minutes; repeats in that window are still recorded in the timeline (with an attempt number) but do not notify you again. Alerts that carry no bait share a budget of 20 per 10 minutes so a scan cannot flood your pager. **A bait login is never dropped by that budget:** a burst of junk logins raises its own "flood" alert instead of hiding a real one.
 
+## Alert integrity
+
+An alert is only useful if it survives. Lure keeps its record of alerts hard to lose and easy to check:
+
+- **Append-only log.** `alerts.jsonl` is only ever added to, never rewritten, and is readable by its owner only. Marking an alert handled appends an acknowledgement line; the original alert stays. `lure listen`, `lure watch`, `lure aws watch` and the MCP server can all write to the same log safely, with ids unique across processes.
+- **Damage is reported, not hidden.** A damaged or edited line does not stop Lure from starting: it is skipped, reported when Lure starts, and copied to `alerts.jsonl.corrupt` for inspection.
+- **Lure being stopped is itself an alert.** With the tamper alarm (`--alive-url`, see [Still listening](#still-listening)), an outside service tells you when Lure stops checking in.
+- **Keep a copy off the box.** Someone with full control of the machine running Lure could still edit or delete its log. Send alerts somewhere else as they happen (`--webhook`, `--syslog` or `--email-to`); that copy is out of an intruder's reach on this host. The log is not cryptographically signed.
+
 ## Data handling
 
 Lure runs entirely on your own machines. The listener records the connecting IP and port, the service, the time and the username it was offered. It sends that only to the sinks you configure. Passwords sent to the listener are never read or stored. SilentMesh receives no data.

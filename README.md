@@ -17,7 +17,7 @@ pipx install --pip-args=--pre silentmesh-lure && lure demo
 
 ![Lure demo](assets/demo.gif)
 
-*Lure by SilentMesh*
+*Lure by SilentMesh* · **Using Lure? [Tell us in one line](https://github.com/SilentMesh-Systems/Lure/discussions/9)**: where you run it and what you'd change.
 
 **Planted credentials that give the attacker away.** A quiet safety net for any network, from a home router to a data centre. Deceive, never disrupt.
 
@@ -29,6 +29,8 @@ Attackers often get in with a stolen VPN or jump-host login, then look for more 
 - **Alerts on use, not on open.** Opening, copying, backing up or antivirus-scanning a bait file does nothing. Only a login attempt with a bait credential fires an alert.
 - **Your alerts go only to you.** The listener sends alerts to your own webhook, syslog, email or terminal. Alert contents, IP addresses and bait details are never sent to us. Lure does send anonymous usage statistics (see [Usage statistics](#usage-statistics)); turn them off with `LURE_NO_TELEMETRY=1`.
 - **Tested on Linux (x86-64 and ARM, including Raspberry Pi) and Windows,** Python 3.9 and newer, standard library only. macOS is not yet supported. Apache-2.0.
+
+**New in 0.1.0b4:** a security release from our own audit (Lure can no longer be flooded into silence, and text from whoever touched the listener can no longer break out of desktop popups or chat alerts), a tamper alarm, and more login styles recognised. Upgrade with `lure update`. Details in the [changelog](CHANGELOG.md).
 
 ## Get started in three commands
 
@@ -203,6 +205,14 @@ Turn it off with `LURE_NO_TELEMETRY=1` (or the common `DO_NOT_TRACK=1`). Lure sa
 
 When an alert channel is set (`--desktop`, `--email-to` or `--webhook`), `lure listen` sends a short "Lure is listening" message when it starts and a "still listening" message every 7 days, saying whether any bait was used since the last one. Silence then never means "is it broken?". Change the interval with `--heartbeat-days`, or turn it off with `--heartbeat-days 0`.
 
+**Tamper alarm.** An intruder who finds Lure may simply stop it. `--alive-url` pings a dead-man service (healthchecks.io, Cronitor, Better Stack, Uptime Kuma) every `--alive-minutes` (default 5); that service alerts you when the pings stop. `--alive-file` writes a small status file instead, for your own monitoring:
+
+```
+lure listen --ui --alive-url https://hc-ping.com/<your-check-id>
+```
+
+`lure listen` and `lure watch` pick up `lure rotate` and `lure record` within about 10 seconds, with no restart.
+
 ## At work: tell IT first
 
 Before you plant baits on shared or work drives, tell your IT or security team, so a bait alert is handled as a test or a real intrusion, not mistaken for one. `lure init` asks for your organisation's email domain so the bait email looks like your own mail; you can also pass `--email-domain` to `lure generate`.
@@ -251,7 +261,7 @@ A bait file cannot know when it is used. Something has to see the login attempt,
 
 1. `lure generate` writes baits whose addresses point **only at your listener host**, never at a real system.
 2. You plant them, and record where with `lure record`.
-3. Anyone who tries a bait has to connect to the listener, so the listener sees the attempt. It reads the bait username from the RDP connection request or the HTTP login; VPN baits are told apart by port.
+3. Anyone who tries a bait has to connect to the listener, so the listener sees the attempt. It reads the bait username from the RDP connection request or the HTTP login (Basic or Digest auth, a web login form, a JSON login body, or a query string; the whole request is read, so a login after large headers is not missed); VPN baits are told apart by port.
 4. The listener matches the username or port to the manifest.
 5. You get one alert with the exact bait file, where you planted it, the time, and the source address.
 
@@ -270,7 +280,16 @@ Alerts from the same source address are joined into a path on the dashboard, old
 - **retired:** a high alert from a rotated-out bait, meaning it was taken before the last rotation.
   Nothing legitimate should connect at all, so a medium alert is still worth a look. A scanner you run yourself is the usual cause.
 
-The same source, service and username alert once per 10 minutes, with at most 20 alerts per 10 minutes overall, so one attacker cannot flood your pager.
+The same source, service and username alert once per 10 minutes; repeats in that window are still recorded in the timeline (with an attempt number) but do not notify you again. Alerts that carry no bait share a budget of 20 per 10 minutes so a scan cannot flood your pager. **A bait login is never dropped by that budget:** a burst of junk logins raises its own "flood" alert instead of hiding a real one.
+
+## Alert integrity
+
+An alert is only useful if it survives. Lure keeps its record of alerts hard to lose and easy to check:
+
+- **Append-only log.** `alerts.jsonl` is only ever added to, never rewritten, and is readable by its owner only. Marking an alert handled appends an acknowledgement line; the original alert stays. `lure listen`, `lure watch`, `lure aws watch` and the MCP server can all write to the same log safely, with ids unique across processes.
+- **Damage is reported, not hidden.** A damaged or edited line does not stop Lure from starting: it is skipped, reported when Lure starts, and copied to `alerts.jsonl.corrupt` for inspection.
+- **Lure being stopped is itself an alert.** With the tamper alarm (`--alive-url`, see [Still listening](#still-listening)), an outside service tells you when Lure stops checking in.
+- **Keep a copy off the box.** Someone with full control of the machine running Lure could still edit or delete its log. Send alerts somewhere else as they happen (`--webhook`, `--syslog` or `--email-to`); that copy is out of an intruder's reach on this host. The log is not cryptographically signed.
 
 ## Data handling
 

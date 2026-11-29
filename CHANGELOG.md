@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0b4 (unreleased)
+## 0.1.0b4 (26 Nov 2026)
 Security and reliability release from SilentMesh's own audit of 0.1.0b3. Upgrading is recommended for everyone.
 
 Security fixes

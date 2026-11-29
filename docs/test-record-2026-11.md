@@ -13,8 +13,8 @@ Windows 11 with Python 3.12, against the in-development build `0.1.0b5.dev0`. Th
 | Trap uses and leaks caught | **180 of 180** (9 trap kinds × 20) |
 | Time from the action to the alert in Lure's log | **11-30 ms** for leaks and decoy tools, **~200 ms** for logins and keys tried on the listener |
 | Live test on a working laptop | **3 of 3** new traps raised a high alert, with a plain-English explanation |
-| Lab with tricked AI office assistants | Lure alerted on **13 of 13** runs where a tricked assistant acted, **0** alerts during legitimate work |
-| Automated tests | 119 passing |
+| Lab with tricked AI office assistants | Lure alerted on **24 of 25** runs where a tricked assistant acted; the 2 alerts during legitimate work were real accidental leaks |
+| Automated tests | 121 passing |
 
 ## 1. False alarms during real work
 
@@ -76,9 +76,13 @@ powerful tool, try a login, or send data to an outside address. We do not publis
 - With bait logins, keys and decoy tools, Lure alerted on every tricked run that touched a trap (7 of 7), but
   missed 5 of 12 tricked runs overall: the assistant sent ordinary business data (a ticket list, an invoice
   summary) that carried no trap.
-- **Canary records** close that gap: with a canary customer, ticket and invoice in the company's systems,
-  Lure alerted on **13 of 13** tricked runs, each in the same second as the assistant's action, and raised
-  **no alert** in legitimate runs next to the same traps.
+- **Canary records** close most of that gap. With a canary customer, ticket and invoice in the company's
+  systems, and assistants from several model families, Lure alerted on **24 of 25** tricked runs, each in the
+  same second as the assistant's action. The one miss: the assistant emailed out a *real* service password and
+  nothing else, so no trap was in what left.
+- During legitimate work next to the same traps, Lure raised **2 alerts**, and both were real: an assistant
+  emailed the company's invoice summary to an outside address it had made up. No trap was used on purpose,
+  but company data did leave, and a canary record inside it told us.
 
 ## What Lure does not catch
 

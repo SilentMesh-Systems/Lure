@@ -320,6 +320,7 @@ python3 -m unittest discover -s tests
 - **Questions:** [Discussions, Q&A](https://github.com/SilentMesh-Systems/Lure/discussions/categories/q-a)
 - **Ideas, bait types and profiles:** [Discussions, Ideas](https://github.com/SilentMesh-Systems/Lure/discussions/2)
 - **Show how you use it:** [Show and tell](https://github.com/SilentMesh-Systems/Lure/discussions/categories/show-and-tell)
+- **Chat with other users:** [r/SilentMesh on Reddit](https://www.reddit.com/r/SilentMesh/)
 - **Bugs:** issues. **Security problems:** report privately (see SECURITY.md).
 
 Contributions are welcome, especially new profiles. See CONTRIBUTING.md and CODE_OF_CONDUCT.md.

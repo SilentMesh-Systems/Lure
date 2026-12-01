@@ -965,10 +965,44 @@ class McpToolDescriptionTest(unittest.TestCase):
         from lure.mcp import TOOLS
         for t in TOOLS:
             a = t["annotations"]
-            self.assertEqual(set(a), {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}, t["name"])
+            self.assertEqual(set(a), {"title", "readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"},
+                             t["name"])
+            self.assertTrue(a["title"] and a["title"] == t["title"], t["name"])
             self.assertFalse(a["openWorldHint"], t["name"])
             if a["readOnlyHint"]:
                 self.assertFalse(a["destructiveHint"], t["name"])
+
+    def test_every_parameter_is_described_and_every_tool_says_what_it_returns(self):
+        """Directory graders (Glama TDQS) and agents need the parameter meaning, the result and the side
+        effects in the definition itself."""
+        from lure.mcp import TOOLS
+        for t in TOOLS:
+            for name, prop in t["inputSchema"]["properties"].items():
+                self.assertTrue(prop.get("description"), f"{t['name']}.{name} has no description")
+            self.assertIn("Returns", t["description"], t["name"])
+            self.assertIn("outputSchema", t, t["name"])
+            if not t["annotations"]["readOnlyHint"]:
+                self.assertRegex(t["description"], r"[Ee]rror|refuses|[Nn]ot reversible", t["name"])
+
+    def test_results_match_the_declared_output_schemas(self):
+        import io
+        from lure.mcp import TOOLS, serve_stdio
+        with tempfile.TemporaryDirectory() as d:
+            mp = os.path.join(d, "manifest.json")
+            calls = [("lure_generate", {"listener": "10.0.5.20"}), ("lure_status", {}), ("lure_baits", {}),
+                     ("lure_alerts", {}), ("lure_record", {"bait": "passwords.csv", "location": "WS-1:C:\\x"}),
+                     ("lure_rotate", {})]
+            msgs = [{"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}}
+                    for i, (n, a) in enumerate(calls, 1)]
+            out = io.StringIO()
+            serve_stdio(mp, stdin=io.StringIO("\n".join(map(json.dumps, msgs))), stdout=out)
+            schemas = {t["name"]: t["outputSchema"] for t in TOOLS}
+            for (name, _), line in zip(calls, out.getvalue().splitlines()):
+                res = json.loads(line)["result"]
+                self.assertFalse(res["isError"], (name, res))
+                data = res["structuredContent"]
+                for key in schemas[name].get("required", []):
+                    self.assertIn(key, data, name)
 
 
 class TelemetryTest(unittest.TestCase):

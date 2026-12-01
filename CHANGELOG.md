@@ -1,6 +1,19 @@
 # Changelog
 
-## 0.1.0b4 (unreleased)
+## Unreleased
+
+New
+- `lure check`: finds the real credentials an intruder would find on this machine (keys, tokens, passwords in
+  config and `.env` files, browser password exports, saved RDP logins) and the ports it opens to the network,
+  each with evidence and a fix, and suggests where baits work best. Local only; secret values are masked.
+
+Fixes
+- `lure rotate`: a new QR or bookmark token could equal a retired one; tokens are now always unique, and
+  generation never fails after many rotations.
+- MCP tools describe their side effects, results and errors, every parameter is described, and each tool
+  declares an output schema.
+
+## 0.1.0b4 (26 Nov 2026)
 Security and reliability release from SilentMesh's own audit of 0.1.0b3. Upgrading is recommended for everyone.
 
 Security fixes

@@ -104,6 +104,13 @@ def main():
     sc.add_argument("--internal", action="store_true",
                     help="the text stays inside the organisation (canary records do not alert)")
     sc.add_argument("--log", help="append alerts to this JSON-lines file (default: alerts.jsonl next to the manifest)")
+    ck = sub.add_parser("check", help="find real passwords and keys an intruder would find here, and open ports "
+                                      "(runs locally; nothing is sent; secrets are masked)")
+    ck.add_argument("paths", nargs="*", help="folders to check (default: Desktop, Documents, Downloads and well-known "
+                                             "credential files in your home folder)")
+    ck.add_argument("--manifest", default="baits/manifest.json", help="your bait set, so baits are not reported")
+    ck.add_argument("--no-ports", action="store_true", help="skip the open-port check")
+    ck.add_argument("--json", action="store_true", help="print the report as JSON")
 
     l = sub.add_parser("listen", help="alert when a bait credential is used")
     l.add_argument("--manifest", default="baits/manifest.json")
@@ -223,6 +230,11 @@ def main():
         hits = [ev for t in texts for ev in alerter.observe(a.channel, t, external=not a.internal)]
         alerter.flush(5)
         raise SystemExit(1 if hits else 0)
+    elif a.cmd == "check":
+        from . import check
+        report = check.run(a.paths or None, manifest=a.manifest, ports=not a.no_ports)
+        print(json.dumps(report, indent=2) if a.json else check.render(report))
+        raise SystemExit(1 if report["counts"]["high"] else 0)
     elif a.cmd == "record":
         n = record(a.manifest, a.bait, a.location)
         if not n:

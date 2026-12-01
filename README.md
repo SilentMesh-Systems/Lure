@@ -46,6 +46,22 @@ Then, from another terminal or machine: `lure test`. It plays an attacker with o
 
 `init` asks two things: is this a home or a work computer (home gets a plain password note and a Wi-Fi QR, work gets the office set), and how you want to be told about an alert. Running `lure` with no arguments prints this guide.
 
+## See what an intruder would find (`lure check`)
+
+Before planting fakes, find the real thing. `lure check` does the hunt an intruder does after getting in, on your own machine:
+
+```
+lure check            # Desktop, Documents, Downloads, OneDrive and well-known credential files
+lure check D:\shares  # or any folders you choose; --json for scripts; --no-ports to skip ports
+```
+
+It reports real passwords and keys left in plain files (`.env` and config files, AWS and other cloud keys, unprotected private keys, GitHub, Slack and Stripe tokens, database connection strings, browser password exports, `.git-credentials`, saved Remote Desktop logins), and which ports this machine opens to the network. Each finding gives the file and line or the program, the risk, and a fix. It then suggests where baits would work best: next to the real secrets an intruder would look for first.
+
+- **Nothing leaves the machine**, and findings never go into usage statistics.
+- **Secrets are never printed**, only a masked hint such as `AKIA…GH (20 chars)` so you can recognise them.
+- **Code is read as code:** in source files only a password actually written out counts, not a variable or an environment lookup. Passwords in test files are reported as low.
+- **Your own baits are skipped.** Exit code 1 means it found something high.
+
 ## Use cases
 
 | Who | How Lure helps |

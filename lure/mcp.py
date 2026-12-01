@@ -32,50 +32,139 @@ _ANNOTATIONS = {
     "lure_generate": (False, False, False),
     "lure_record": (False, True, True),
     "lure_rotate": (False, True, False),
-    "lure_acknowledge": (False, False, True),
+    "lure_acknowledge": (False, False, True),   # appends only; repeating it changes nothing
 }
 
 TOOLS = [
     {"name": "lure_status",
-     "description": "Read-only summary of the bait set: live and retired bait counts, which baits have been used, open alerts, the attacker's path per source address, and a one-line verdict. Reads the local manifest and alert log only; changes nothing and needs no network or credentials. Call this first to answer 'are we compromised?'.",
+     "title": "Lure status: are we compromised?",
+     "description": (
+         "Summary of the bait set and its alerts, with a one-line verdict. Call this first when asked whether "
+         "anyone has found the baits. Read-only: reads the local manifest and alert log; no network, no "
+         "credentials, safe to repeat. For individual alerts use lure_alerts; for the bait list use lure_baits. "
+         "Returns live and retired bait counts, the files whose baits were used, open (not yet acknowledged) "
+         "and total alert counts, the files each source address used in order (the attacker's path), and the "
+         "verdict. With no manifest yet, the counts are zero."),
      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "lure_alerts",
-     "description": "Read-only list of alerts from the local alert log, newest first, filtered by severity and open state. high = a bait credential was used; medium = something touched the listener without one. Changes nothing. Use it to answer 'has anyone used a bait?' and to get the alert id for lure_acknowledge.",
+     "title": "List alerts",
+     "description": (
+         "Alerts from the local alert log, newest first. high = a bait credential was used (treat as an "
+         "intrusion); medium = something touched the listener without a bait. Read-only and safe to repeat. "
+         "Use it to see who used which bait, and to get the id that lure_acknowledge needs. Acknowledged alerts "
+         "stay in the log and are listed too, marked acknowledged: true; pass open_only to hide them. Returns "
+         "the alerts (time, severity, service, source address, bait file, where it was planted, a plain-English "
+         "explanation, id), how many were shown and how many matched."),
      "inputSchema": {"type": "object", "properties": {
-         "severity": {"type": "string", "enum": ["high", "medium", "any"], "default": "any"},
-         "open_only": {"type": "boolean", "default": False, "description": "only alerts not yet marked investigated"},
-         "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20}},
+         "severity": {"type": "string", "enum": ["high", "medium", "any"], "default": "any",
+                      "description": "Only alerts of this severity. 'high' shows bait use only."},
+         "open_only": {"type": "boolean", "default": False,
+                       "description": "True to leave out alerts already acknowledged with lure_acknowledge."},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20,
+                   "description": "Most alerts to return (1-200). 'matching' in the result gives the full count."}},
          "additionalProperties": False}},
     {"name": "lure_baits",
-     "description": "Read-only list of every live (non-retired) bait: file, username, service, where it should be planted, where it was recorded as planted, and whether it has fired. Passwords are never returned. Changes nothing.",
+     "title": "List live baits",
+     "description": (
+         "The live (not retired) baits. Read-only and safe to repeat. Use it to plan planting or to check "
+         "coverage; for alerts use lure_alerts. Returns each bait's file, fake username, service, where it should "
+         "be planted, where it was recorded as planted (lure_record) and whether it has been used. Bait passwords "
+         "are never returned. Empty list when no bait set exists yet (create one with lure_generate)."),
      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "lure_generate",
-     "description": "Create a new bait set: writes bait files and manifest.json into the manifest's folder on this machine. Refuses with an error if a bait set already exists there, so it never overwrites; use lure_rotate to replace a set. Writes local files only: it does not plant anything, contact the network or start the listener.",
+     "title": "Create a bait set",
+     "description": (
+         "Create the first bait set: writes believable bait files and manifest.json into the manifest's folder "
+         "on this machine. Use once per folder. If a bait set already exists there it refuses with an error and "
+         "changes nothing; to replace a set use lure_rotate. Writes local files only: it does not plant files "
+         "elsewhere, contact the network or start the listener. Returns the files written, the bait count, the "
+         "folder and the next steps (plant the files, lure_record each, run `lure listen` on the listener)."),
      "inputSchema": {"type": "object", "properties": {
-         "listener": {"type": "string", "description": "host or IP of the machine that runs `lure listen`"},
-         "profile": {"type": "string", "enum": sorted(PROFILES), "default": "it"},
-         "vpn_count": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1}},
+         "listener": {"type": "string",
+                      "description": "Host name or IP address of the machine that will run `lure listen`. Every "
+                                     "bait points here, so pick a machine nothing legitimate logs into."},
+         "profile": {"type": "string", "enum": sorted(PROFILES), "default": "it",
+                     "description": "Vocabulary of the baits, to fit the place: it, office, home, plant, bank, "
+                                    "hospital."},
+         "vpn_count": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1,
+                       "description": "How many VPN profile baits (each listens on its own port), 1-10."}},
          "required": ["listener"], "additionalProperties": False}},
     {"name": "lure_record",
-     "description": "Record where a bait was planted, so later alerts name the exact host and path. Updates the location field in manifest.json, overwriting any earlier location; a file name updates every live bait in that file. Returns how many baits were updated. Errors if no live bait matches; never creates baits and does not touch the planted host.",
+     "title": "Record where a bait was planted",
+     "description": (
+         "Record where a bait was planted, so later alerts name the exact host and path. Call it after copying a "
+         "bait file somewhere. Updates the location in manifest.json, replacing any earlier location (calling it "
+         "again with the same values changes nothing). Giving a file name updates every live bait in that file. "
+         "Does not copy, plant or create anything, and never touches the planted host. A running `lure listen` "
+         "picks up the change within about 10 seconds. Returns how many baits were updated. Errors, changing "
+         "nothing, if no live bait matches."),
      "inputSchema": {"type": "object", "properties": {
-         "bait": {"type": "string", "description": "bait file name or username"},
-         "location": {"type": "string", "description": "host and path, e.g. FIN-WS-07:C:\\Users\\admin\\Desktop"}},
+         "bait": {"type": "string",
+                  "description": "A bait file name or a bait username, exactly as lure_baits lists it."},
+         "location": {"type": "string",
+                      "description": "Where it was planted, host and path, e.g. FIN-WS-07:C:\\Users\\admin\\Desktop."}},
          "required": ["bait", "location"], "additionalProperties": False}},
     {"name": "lure_rotate",
-     "description": "Replace the live baits with a fresh set: writes new bait files and marks the old ones retired in manifest.json. Not reversible, but nothing is lost: retired baits stay in the manifest and still alert if used. You must replant the new files; a running `lure listen` picks up the new set by itself within seconds. Local files only.",
+     "title": "Replace the baits with a fresh set",
+     "description": (
+         "Replace every live bait with a fresh set, for example monthly or after an incident. Writes new bait "
+         "files and marks the old ones retired in manifest.json. Not reversible, but nothing is lost: retired "
+         "baits stay in the manifest and still raise alerts if used. The new files must be replanted (and "
+         "recorded with lure_record); until then they protect nothing. A running `lure listen` loads the new set "
+         "within about 10 seconds. Local files only. To create the first set use lure_generate. Returns the "
+         "fresh files and how many retired baits still alert."),
      "inputSchema": {"type": "object", "properties": {
-         "profile": {"type": "string", "enum": sorted(PROFILES)}}, "additionalProperties": False}},
+         "profile": {"type": "string", "enum": sorted(PROFILES),
+                     "description": "Vocabulary for the new baits. Leave out to keep the current set's profile."}},
+         "additionalProperties": False}},
     {"name": "lure_acknowledge",
-     "description": "Mark one alert as investigated, by its id from lure_alerts. Sets acknowledged=true in the local alert log; the alert itself is kept, never deleted. Repeating it is harmless. Errors if no alert has that id.",
-     "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}},
-                     "required": ["id"], "additionalProperties": False}},
+     "title": "Mark an alert as investigated",
+     "description": (
+         "Mark one alert as investigated once someone has looked into it. Get the id from lure_alerts. Appends an "
+         "acknowledgement to the local alert log; the alert itself is never changed or deleted, and it stays in "
+         "lure_alerts results (acknowledged: true) but no longer counts as open in lure_status or "
+         "lure_alerts(open_only=true). Idempotent: acknowledging an already-acknowledged alert changes nothing. "
+         "There is no undo; that is deliberate, so the record of who handled what cannot be erased. Do not use "
+         "it to silence an alert nobody has checked. Returns the acknowledged id. Errors, changing nothing, if no "
+         "alert has that id."),
+     "inputSchema": {"type": "object", "properties": {
+         "id": {"type": "integer", "minimum": 1,
+                "description": "The alert's id: the positive integer in the 'id' field of a lure_alerts result."}},
+         "required": ["id"], "additionalProperties": False}},
 ]
+
+_OBJ = {"type": "object"}
+OUTPUT_SCHEMAS = {
+    "lure_status": {"type": "object", "properties": {
+        "profile": {"type": ["string", "null"]}, "listener": {"type": ["string", "null"]},
+        "live_baits": {"type": "integer"}, "retired_baits": {"type": "integer"},
+        "triggered_baits": {"type": "array", "items": {"type": "string"}},
+        "open_alerts": {"type": "integer"}, "total_alerts": {"type": "integer"},
+        "attacker_paths": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+        "verdict": {"type": "string"}},
+        "required": ["live_baits", "open_alerts", "total_alerts", "verdict"]},
+    "lure_alerts": {"type": "object", "properties": {
+        "alerts": {"type": "array", "items": _OBJ}, "shown": {"type": "integer"}, "matching": {"type": "integer"}},
+        "required": ["alerts", "shown", "matching"]},
+    "lure_baits": {"type": "object", "properties": {"baits": {"type": "array", "items": _OBJ}},
+                   "required": ["baits"]},
+    "lure_generate": {"type": "object", "properties": {
+        "written": {"type": "array", "items": {"type": "string"}}, "baits": {"type": "integer"},
+        "folder": {"type": "string"}, "next": {"type": "string"}}, "required": ["written", "baits"]},
+    "lure_record": {"type": "object", "properties": {"updated": {"type": "integer"}, "location": {"type": "string"}},
+                    "required": ["updated"]},
+    "lure_rotate": {"type": "object", "properties": {
+        "fresh": {"type": "array", "items": {"type": "string"}}, "retired_still_alerting": {"type": "integer"},
+        "next": {"type": "string"}}, "required": ["fresh"]},
+    "lure_acknowledge": {"type": "object", "properties": {"acknowledged": {"type": "integer"}},
+                         "required": ["acknowledged"]},
+}
 
 for _t in TOOLS:
     _ro, _destr, _idem = _ANNOTATIONS[_t["name"]]
-    _t["annotations"] = {"readOnlyHint": _ro, "destructiveHint": _destr,
-                          "idempotentHint": _idem, "openWorldHint": False}
+    _t["annotations"] = {"title": _t["title"], "readOnlyHint": _ro, "destructiveHint": _destr,
+                         "idempotentHint": _idem, "openWorldHint": False}
+    _t["outputSchema"] = OUTPUT_SCHEMAS[_t["name"]]
 
 
 class Server:

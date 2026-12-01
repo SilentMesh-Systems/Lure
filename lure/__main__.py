@@ -82,6 +82,14 @@ def main():
     up = sub.add_parser("update", help="see what changed in a newer Lure and install it only if you say yes")
     up.add_argument("--yes", action="store_true", help="install without asking (for scripts)")
 
+    ck = sub.add_parser("check", help="find real passwords and keys an intruder would find here, and open ports "
+                                      "(runs locally; nothing is sent; secrets are masked)")
+    ck.add_argument("paths", nargs="*", help="folders to check (default: Desktop, Documents, Downloads and well-known "
+                                             "credential files in your home folder)")
+    ck.add_argument("--manifest", default="baits/manifest.json", help="your bait set, so baits are not reported")
+    ck.add_argument("--no-ports", action="store_true", help="skip the open-port check")
+    ck.add_argument("--json", action="store_true", help="print the report as JSON")
+
     l = sub.add_parser("listen", help="alert when a bait credential is used")
     l.add_argument("--manifest", default="baits/manifest.json")
     l.add_argument("--webhook", help="POST each alert as JSON to this URL")
@@ -172,6 +180,11 @@ def main():
         ports = _ports(a.manifest)
         if not selftest(a.manifest, a.listener, a.rdp or ports["rdp"], a.http or ports["http"]):
             raise SystemExit(1)
+    elif a.cmd == "check":
+        from . import check
+        report = check.run(a.paths or None, manifest=a.manifest, ports=not a.no_ports)
+        print(json.dumps(report, indent=2) if a.json else check.render(report))
+        raise SystemExit(1 if report["counts"]["high"] else 0)
     elif a.cmd == "record":
         n = record(a.manifest, a.bait, a.location)
         if not n:

@@ -22,16 +22,21 @@ from . import __version__
 PACKAGE = "silentmesh-lure"
 PYPI = f"https://pypi.org/pypi/{PACKAGE}/json"
 NOTES = "https://api.github.com/repos/SilentMesh-Systems/Lure/releases/tags/v{version}"
-_V = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?$")
+_V = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?(?:\.dev(\d+))?$")
 _STAGE = {"a": 0, "b": 1, "rc": 2, None: 3}
 
 
 def parse(v):
-    """Order versions like 0.1.0b2 < 0.1.0rc1 < 0.1.0 < 0.1.1. None if not understood."""
+    """Order versions like 0.1.0.dev1 < 0.1.0b2.dev0 < 0.1.0b2 < 0.1.0rc1 < 0.1.0 < 0.1.1 (PEP 440).
+    None if not understood. A development build counts as a pre-release."""
     m = _V.match(v.strip())
     if not m:
         return None
-    return (int(m[1]), int(m[2]), int(m[3]), _STAGE[m[4]], int(m[5] or 0))
+    stage = _STAGE[m[4]]
+    dev = m[6] is not None
+    if dev and m[4] is None:
+        stage = -1                      # 0.1.0.dev1 comes before 0.1.0a1
+    return (int(m[1]), int(m[2]), int(m[3]), stage, int(m[5] or 0), 0 if dev else 1, int(m[6] or 0))
 
 
 def newest(releases, current=__version__):

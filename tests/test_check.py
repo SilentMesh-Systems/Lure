@@ -52,7 +52,7 @@ class CheckTest(unittest.TestCase):
             for secret in list(SECRETS.values()) + ["hunter2"]:
                 self.assertNotIn(secret, text)
                 self.assertNotIn(secret, js)
-            self.assertIn("AKIA…GH (20 chars)", text)
+            self.assertIn("AKIA...GH (20 chars)", text)
             # placeholders are not findings
             self.assertNotIn("changeme", js)
             self.assertNotIn("${TOKEN}", js)
@@ -117,6 +117,17 @@ class CheckTest(unittest.TestCase):
             self.assertGreater(json.loads(r.stdout)["counts"]["high"], 0)
             for secret in SECRETS.values():
                 self.assertNotIn(secret, r.stdout + r.stderr)
+
+
+
+class HashInPasswordTest(unittest.TestCase):
+    def test_hash_inside_a_password_is_kept_and_comments_are_not_values(self):
+        got = []
+        check.scan_text("app.env", "DB_PASSWORD=Ab#9xQ2!kz\nAPI_KEY= # set later\nSECRET=Zq7rT2mWp9  # rotated\n", got)
+        vals = [g[0] for g in got]
+        self.assertIn("Ab#9xQ2!kz", vals)
+        self.assertIn("Zq7rT2mWp9", vals)
+        self.assertEqual(len(vals), 2)
 
 
 if __name__ == "__main__":

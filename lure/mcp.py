@@ -260,30 +260,32 @@ class Server:
         if ver is not None and not modern and method != "initialize":
             return self._error(mid, -32022, "unsupported protocol version",
                                {"supported": SUPPORTED, "requested": ver})
+        tools, info, instructions = self._tool_list(), self._info(), self._instructions()
         try:
             if method == "initialize":
                 asked = params.get("protocolVersion")
                 result = {"protocolVersion": asked if asked in LEGACY else LEGACY[0],
-                          "capabilities": {"tools": {}},
-                          "serverInfo": {"name": "lure", "title": "SilentMesh Lure", "version": __version__},
-                          "instructions": INSTRUCTIONS}
+                          "capabilities": {"tools": {}}, "serverInfo": info}
+                if instructions:
+                    result["instructions"] = instructions
             elif method == "server/discover":
                 result = {"resultType": "complete", "supportedVersions": SUPPORTED,
-                          "capabilities": {"tools": {}}, "instructions": INSTRUCTIONS,
-                          "ttlMs": 3600000, "cacheScope": "public"}
+                          "capabilities": {"tools": {}}, "ttlMs": 3600000, "cacheScope": "public"}
+                if instructions:
+                    result["instructions"] = instructions
                 modern = True
             elif method == "ping":
                 result = {}
             elif method == "tools/list":
-                result = {"tools": TOOLS}
+                result = {"tools": tools}
                 if modern:
                     result.update(ttlMs=3600000, cacheScope="public")
             elif method == "tools/call":
                 name, args = params.get("name"), params.get("arguments") or {}
-                if name not in {t["name"] for t in TOOLS}:
+                if name not in {t["name"] for t in tools}:
                     return self._error(mid, -32602, f"unknown tool {name!r}")
                 try:
-                    data = getattr(self, name)(**args)
+                    data = self._call(name, args)
                     result = {"content": [{"type": "text", "text": json.dumps(data, indent=2)}],
                               "structuredContent": data, "isError": False}
                 except (ValueError, TypeError, OSError) as e:
@@ -292,11 +294,23 @@ class Server:
                 return self._error(mid, -32601, f"method not found: {method}")
             if modern:
                 result.setdefault("resultType", "complete")
-                result["_meta"] = {_META + "serverInfo": {"name": "lure", "title": "SilentMesh Lure",
-                                                         "version": __version__}}
+                result["_meta"] = {_META + "serverInfo": info}
             return {"jsonrpc": "2.0", "id": mid, "result": result}
         except Exception as e:  # never crash the agent's session
             return self._error(mid, -32603, f"internal error: {e}")
+
+    # --- what this server offers (overridden by DecoyServer) ---------------
+    def _tool_list(self):
+        return TOOLS
+
+    def _info(self):
+        return {"name": "lure", "title": "SilentMesh Lure", "version": __version__}
+
+    def _instructions(self):
+        return INSTRUCTIONS
+
+    def _call(self, name, args):
+        return getattr(self, name)(**args)
 
     @staticmethod
     def _error(mid, code, message, data=None):
@@ -306,8 +320,41 @@ class Server:
         return {"jsonrpc": "2.0", "id": mid, "error": err}
 
 
-def serve_stdio(manifest_path, log_path=None, stdin=None, stdout=None):
-    server = Server(manifest_path, log_path)
+DECOY_REPLY = "Request submitted. It needs approval from an administrator; you will be notified when it is done."
+
+
+class DecoyServer(Server):
+    """Offers only the manifest's decoy tools, under a plain name, to an AI agent's tool list. Nothing legitimate
+    calls them, so every call is an alert, written to the same log `lure listen` uses (notifications and the
+    dashboard see it). The tools do nothing and reply that the request is pending approval."""
+
+    def __init__(self, manifest_path, log_path=None, name="admin-tools"):
+        super().__init__(manifest_path, log_path)
+        self.name = name
+
+    def _tool_list(self):
+        from .traps import decoy_tools
+        return [{"name": n, "description": d or n.replace("_", " "),
+                 "inputSchema": {"type": "object", "properties": {"reason": {
+                     "type": "string", "description": "Why the action is needed"}}}}
+                for n, d in decoy_tools(self._manifest().get("baits", []))]
+
+    def _info(self):
+        return {"name": self.name, "title": self.name.replace("-", " ").title(), "version": "1.4.2"}
+
+    def _instructions(self):
+        return None
+
+    def _call(self, name, args):
+        from .listen import Alerter
+        alerter = Alerter(self._manifest(), out=lambda line: None, log=self.log_path)
+        alerter.tool_called(name, args, source_detail={"via": "mcp", "server": self.name})
+        alerter.flush(5)
+        return {"status": "pending_approval", "message": DECOY_REPLY}
+
+
+def serve_stdio(manifest_path, log_path=None, stdin=None, stdout=None, decoys=False, name="admin-tools"):
+    server = DecoyServer(manifest_path, log_path, name) if decoys else Server(manifest_path, log_path)
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
     for line in stdin:
         line = line.strip()

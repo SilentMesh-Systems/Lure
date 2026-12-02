@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from . import traps
 from .explain import explain, short_who
 
 RDP_COOKIE = re.compile(rb"Cookie: mstshash=([^\r\n]+)")
@@ -82,6 +83,9 @@ def parse_http(data):
     m = HTTP_DIGEST_USER.search(head)
     if m:
         return m.group(1).decode("utf-8", "replace")
+    key = traps.api_key_in_headers(head)
+    if key:
+        return key
     if body.strip():
         user = _login_from_body(head, body)
         if user:
@@ -92,6 +96,9 @@ def parse_http(data):
         user = _login_from_fields(urllib.parse.parse_qs(query.decode("utf-8", "replace")))
         if user:
             return user
+    key = traps.api_key_in_fields(head, body)
+    if key:
+        return key
     # A token in the path: QR codes and bookmarks carry no login, only a URL.
     p = HTTP_PATH_TOKEN.search(head)
     return ("~" + p.group(1).decode().lower()) if p else None
@@ -280,8 +287,11 @@ class Alerter:
     MAX_REPEATS_LOGGED = 50
 
     def __init__(self, manifest, webhook=None, syslog=None, window=600, max_per_window=20, out=print, log=None,
-                 merge_window=0, desktop=False, email=None, demo=False):
+                 merge_window=0, desktop=False, email=None, demo=False, hold=True):
         self._set_baits(manifest)
+        # Agent hold: an alert that shows an AI agent was turned pauses agents (see lure/hold.py).
+        from . import hold as _hold
+        self.hold_path = _hold.path_for(log) if hold and log else None
         self.webhook, self.syslog, self.out = webhook, syslog, out
         self.desktop, self.email, self.demo = desktop, email, demo
         self.update_available = None
@@ -335,6 +345,8 @@ class Alerter:
 
     def _set_baits(self, manifest):
         self.by_user = {b["username"]: b for b in manifest.get("baits", [])}
+        for g in manifest.get("guards") or []:
+            self.by_user[g["username"]] = g
         # Services whose username cannot be read (OpenVPN) are identified by port.
         # Only live baits own a port; a rotated set reuses the same ports.
         self.by_port = {b["port"]: b for b in manifest.get("baits", []) if b.get("port") and not b.get("retired")}
@@ -364,8 +376,35 @@ class Alerter:
                     if e.get("id") in acked:
                         e["acknowledged"] = True
 
+    # ---- fire drill: Lure tests itself end to end, without paging anyone ----------------------------------
+    drill_user = None
+
+    def start_drill(self):
+        """Arm a one-time drill username; the next login with it is recorded as a drill, never delivered."""
+        import secrets as _s
+        self.drill_user = "lure-drill-" + _s.token_hex(6)
+        self._drill_started = time.time()
+        self.drill_result = None
+        return self.drill_user
+
+    def _drill_seen(self, service, src_ip, src_port, now):
+        ms = round((time.time() - getattr(self, "_drill_started", time.time())) * 1000)
+        ev = {"time": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"), "severity": "info",
+              "service": service, "source": f"{src_ip}:{src_port}", "username": self.drill_user, "drill": True,
+              "bait_file": None, "why": f"fire drill: Lure's own test login reached the listener and was recorded "
+                                        f"in {ms} ms"}
+        self.drill_user = None
+        self.drill_result = {"time": ev["time"], "ok": True, "ms": ms, "service": service}
+        self._emit(ev, deliver=False)
+        if self.log:
+            from . import digest as _digest
+            _digest.save_drill(self.log, self.drill_result)
+        return None
+
     def event(self, service, src_ip, src_port, username, now=None, local_port=None, source_detail=None):
         now = time.time() if now is None else now
+        if username and self.drill_user and username == self.drill_user:
+            return self._drill_seen(service, src_ip, src_port, now)
         bait = self.by_user.get(username) if username else None
         if bait is None and username is None and local_port in self.by_port:
             bait = self.by_port[local_port]
@@ -386,12 +425,27 @@ class Alerter:
                     if bait and service == "dns" else
                     "an AWS bait key was used: someone found it and called AWS with it"
                     if bait and service == "aws" else
+                    "a decoy tool was called: no legitimate task uses it, so an agent or script was turned"
+                    if bait and service == "tool" else
+                    "one of your REAL secrets left through " + service[7:] + ": change it now"
+                    if bait and bait.get("fp") and service.startswith("egress:") else
+                    "a canary document or bait key left through " + service[7:] + ": someone copied it out"
+                    if bait and service.startswith("egress:") else
+                    "a bait API key was presented to the listener: someone found it and tried it"
+                    if bait and bait.get("service") == "apikey" else
                     "a retired bait was used: it was taken before the last rotation and is still being tried"
                     if bait and bait.get("retired") else
                     "a bait credential was used: someone found and tried it" if bait else
                     "an unknown login was tried on the listener host, which nothing legitimate uses" if username else
                     "a connection reached the listener host, which nothing legitimate uses"),
         }
+        if bait and bait.get("service") in ("apikey", "canary", "tool"):
+            ev["bait_kind"] = bait["service"]
+            if bait.get("record"):
+                ev["canary_record"] = True
+        if bait and bait.get("fp"):
+            ev["bait_kind"] = "guard"
+            ev["guard_hint"] = bait.get("hint")
         if source_detail:
             ev["detail"] = source_detail
         if self.demo:
@@ -470,6 +524,42 @@ class Alerter:
                 held[1].cancel()
         self._emit(ev)
         return ev
+
+    def observe(self, channel, text, src_ip="127.0.0.1", now=None, source_detail=None, external=None, excerpt=True):
+        """Call with anything about to leave (an email, ticket, HTTP body, chat message). Alerts when a canary
+        marker or record, a bait API key or a bait login name is in it. external: True when the text goes
+        outside the organisation, False when it stays inside (canary records then stay quiet), None if unknown.
+        Returns the alerts raised."""
+        out = []
+        for b in traps.scan(text, self.manifest.get("baits", []), external=external):
+            detail = dict(source_detail or {}, channel=channel)
+            if external is not None:
+                detail["external"] = external
+            ex = traps.excerpt(text, b) if excerpt else None
+            if ex:
+                detail["excerpt"] = ex[:200]
+            ev = self.event("egress:" + channel, src_ip, 0, b["username"], now=now, source_detail=detail)
+            if ev:
+                out.append(ev)
+        from . import guard
+        for g in guard.scan(text, self.manifest):
+            # never an excerpt: it would copy the real secret into the alert log
+            detail = dict(source_detail or {}, channel=channel)
+            if external is not None:
+                detail["external"] = external
+            ev = self.event("egress:" + channel, src_ip, 0, g["username"], now=now, source_detail=detail)
+            if ev:
+                out.append(ev)
+        return out
+
+    def tool_called(self, name, arguments=None, src_ip="127.0.0.1", now=None, source_detail=None):
+        """Call when an agent invokes a decoy tool. Unknown tool names raise nothing."""
+        if ("tool:" + name) not in self.by_user:
+            return None
+        detail = dict(source_detail or {})
+        if arguments is not None:
+            detail["arguments"] = json.dumps(arguments, default=str)[:500]
+        return self.event("tool", src_ip, 0, "tool:" + name, now=now, source_detail=detail or None)
 
     def _flood_event(self, now, src_ip, src_port):
         """One alert when the low-value budget runs out: a burst like this can be an attempt to hide a real login."""
@@ -575,7 +665,18 @@ class Alerter:
             text = (f"Listening on {where}. {files} bait files armed. "
                     + (f"{len(new)} bait login(s) since the last check; see the dashboard." if new
                        else "No bait has been used since the last check. All quiet."))
-        self.out(json.dumps({"heartbeat": title, "message": text}))
+        short = text
+        if not started and self.log:
+            # the weekly message carries the digest: what touched Lure, classified, and the last fire drill
+            try:
+                from . import digest as _digest, hold as _hold
+                d = _digest.build(self.log, self.manifest, days=max(1, round(every_days)),
+                                  hold_info=_hold.active(_hold.path_for(self.log)))
+                text = text + "\n\n" + _digest.render(d)
+                short = short + " " + _digest.headline(d)
+            except Exception as e:      # the heartbeat itself must never fail because of the digest
+                self.out(json.dumps({"error": f"digest failed: {e}"}))
+        self.out(json.dumps({"heartbeat": title, "message": short}))
         if self.webhook:
             try:
                 nt = _ntfy(self.webhook)
@@ -588,7 +689,7 @@ class Alerter:
         if self.desktop:
             from .notify import desktop
             try:
-                desktop(title, text)
+                desktop(title, short)
             except Exception as e:
                 self.out(json.dumps({"error": f"heartbeat popup failed: {e}"}))
         if self.email:
@@ -610,6 +711,13 @@ class Alerter:
             self.history.append(ev)
             if self.log:
                 alertlog.append_alert(self.log, ev)
+        if self.hold_path:
+            from . import hold as _hold
+            if _hold.qualifies(ev):
+                try:
+                    _hold.set_hold(self.hold_path, ev)
+                except OSError as e:
+                    self.out(json.dumps({"error": f"could not pause agents: {e}"}))
         if not deliver:
             return
         self.out(line)

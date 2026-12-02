@@ -37,7 +37,7 @@ LINE_RULES = [
      re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s@/]{4,})@[^\s/]+", re.I), 1),
     ("password or secret setting", "medium",
      re.compile(r"""(?i)\b[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)"""
-                r"""[\w.-]*\s*[:=]\s*["'`]?([^\s"'`#;,]{6,})"""), 1),
+                r"""[\w.-]*\s*[:=]\s*["'`]?([^\s"'`#;,][^\s"'`;,]{5,})"""), 1),
 ]
 CODE_EXT = {".js", ".ts", ".jsx", ".tsx", ".py", ".ps1", ".sh", ".bat", ".cmd", ".md", ".java", ".go", ".rb",
             ".php", ".cs"}
@@ -87,8 +87,8 @@ def mask(value):
     """A hint that lets the owner recognise a secret without revealing it."""
     v = value.strip()
     if len(v) <= 8:
-        return f"{v[:1]}… ({len(v)} chars)"
-    return f"{v[:4]}…{v[-2:]} ({len(v)} chars)"
+        return f"{v[:1]}... ({len(v)} chars)"
+    return f"{v[:4]}...{v[-2:]} ({len(v)} chars)"
 
 
 def _finding(kind, severity, where, evidence, fix=None, line=None):
@@ -99,7 +99,9 @@ def _finding(kind, severity, where, evidence, fix=None, line=None):
     return f
 
 
-def scan_text(path, text):
+def scan_text(path, text, collect=None, notes=False):
+    """collect: a list that receives (secret, kind, where, hint) for each high or medium finding with a value,
+    for `lure guard`. Values only ever stay in memory."""
     findings, seen = [], set()
     name = os.path.basename(path).lower()
     if name.endswith(".csv") and re.match(r"(?i)\W*name\W*,\W*url\W*,\W*username\W*,\W*password", text) or \
@@ -111,11 +113,17 @@ def scan_text(path, text):
         n = sum(1 for ln in text.splitlines() if "://" in ln and "@" in ln)
         if n:
             findings.append(_finding("git saved credentials", "high", path, f"{n} saved login(s) with tokens"))
+            if collect is not None:
+                for t in re.findall(r"://[^:/@\s]+:([^@\s]+)@", text):
+                    collect.append((t, "git saved credentials", path, mask(t)))
         return findings
     if name == "credentials" and os.path.basename(os.path.dirname(path)) == ".aws":
         n = len(re.findall(r"(?im)^\s*aws_secret_access_key\s*=", text))
         if n:
             findings.append(_finding("AWS credentials file", "high", path, f"{n} AWS secret key(s)"))
+            if collect is not None:
+                for t in re.findall(r"(?im)^\s*aws_secret_access_key\s*=\s*(\S+)", text):
+                    collect.append((t, "AWS secret key", path, mask(t)))
         return findings
     if name.endswith(".rdp"):
         if re.search(r"(?im)^password 51:b:", text):
@@ -125,11 +133,12 @@ def scan_text(path, text):
             findings.append(_finding("saved RDP login", "low", path, f"a saved username for {_rdp_host(text)}",
                                      "Fine if the password is not saved; keep the file out of shared folders."))
         return findings
-    is_code = os.path.splitext(name)[1] in CODE_EXT
+    is_code = os.path.splitext(name)[1] in CODE_EXT and not notes   # notes: memory files are prose, not code
     norm = path.replace("\\", "/").lower()
     is_test = bool(re.search(r"(?:^|/)(?:tests?|__tests__|spec|fixtures?)/|\.(?:test|spec)\.", norm))
     for no, line in enumerate(text.splitlines()[:20000], 1):
         for kind, sev, rx, grp in LINE_RULES:
+            val = None
             m = rx.search(line)
             if not m:
                 continue
@@ -142,7 +151,9 @@ def scan_text(path, text):
                 if PLACEHOLDER.match(val.strip().strip("\"'")) or looks_like_code(val):
                     break
                 if kind == "password or secret setting" and is_code and not _quoted_value(line, m):
-                    break               # in source code only a written-out "literal" is a stored secret
+                    break
+                if kind == "password or secret setting" and notes and val.isalpha():
+                    break               # in notes, "secrets = incident" is prose, not a password               # in source code only a written-out "literal" is a stored secret
                 key = re.match(r"\s*([\w.-]+)\s*[:=]", line)
                 ev = (f"{key.group(1)} = " if key and kind == "password or secret setting" else "") + mask(val)
             if (kind, ev) not in seen:
@@ -153,6 +164,8 @@ def scan_text(path, text):
                                              line=no))
                 else:
                     findings.append(_finding(kind, sev, path, ev, line=no))
+                    if collect is not None and val:
+                        collect.append((val.strip().strip("\"'`"), kind, f"{path}, line {no}", ev))
             break
     return findings
 
@@ -179,7 +192,7 @@ def _bait_names(manifest_path):
     return frozenset(os.path.normcase(os.path.basename(str(b["file"]))) for b in m.get("baits", []) if b.get("file"))
 
 
-def scan_files(roots, skip=(), bait_names=frozenset()):
+def scan_files(roots, skip=(), bait_names=frozenset(), collect=None):
     """Walk roots (home itself only one level deep) and return findings."""
     findings, looked, home = [], 0, os.path.normcase(os.path.expanduser("~"))
     skip = {os.path.normcase(os.path.abspath(s)) for s in skip}
@@ -216,7 +229,7 @@ def scan_files(roots, skip=(), bait_names=frozenset()):
                 except OSError:
                     continue
                 looked += 1
-                findings.extend(scan_text(path, text))
+                findings.extend(scan_text(path, text, collect))
     return findings, looked
 
 
@@ -277,7 +290,7 @@ def port_findings(ports, lure_ports=frozenset()):
 ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
-def run(roots=None, manifest=None, ports=True, run_cmd=subprocess.run):
+def run(roots=None, manifest=None, ports=True, run_cmd=subprocess.run, agents=True, home=None):
     bait_names = _bait_names(manifest)
     skip = [os.path.dirname(os.path.abspath(manifest))] if manifest and os.path.exists(manifest) else []
     files, looked = scan_files(roots or default_roots(), skip=skip, bait_names=bait_names)
@@ -292,13 +305,23 @@ def run(roots=None, manifest=None, ports=True, run_cmd=subprocess.run):
             pass
     open_ports = listening_ports(run_cmd) if ports else []
     pf = port_findings(open_ports, lure_ports) if open_ports is not None else []
-    findings = sorted(files + pf, key=lambda f: (ORDER[f["severity"]], f["kind"], f["where"]))
+    agent, agent_files = [], 0
+    if agents:
+        from . import agentscan
+        home_n = os.path.normcase(os.path.abspath(home or os.path.expanduser("~")))
+        project_roots = [r for r in (roots or default_roots()) if os.path.normcase(os.path.abspath(r)) != home_n]
+        # named folders mean "check only these"; the per-user agent memory is checked by default or with home=
+        agent, agent_files = agentscan.run(project_roots, home=home, include_home=roots is None or home is not None)
+        known = {(f["where"], f.get("line"), f["kind"]) for f in files}
+        agent = [f for f in agent if (f["where"], f.get("line"), f["kind"]) not in known]
+    findings = sorted(files + pf + agent, key=lambda f: (ORDER[f["severity"]], f["kind"], f["where"]))
     folders = {}
     for f in files:
         if f["severity"] in ("high", "medium"):
             d = os.path.dirname(f["where"])
             folders[d] = folders.get(d, 0) + 1
     return {"host": socket.gethostname(), "files_checked": looked, "ports_checked": open_ports is not None,
+            "agent_files_checked": agent_files,
             "findings": findings,
             "counts": {s: sum(f["severity"] == s for f in findings) for s in ("high", "medium", "low")},
             "plant_baits_near": [d for d, _ in sorted(folders.items(), key=lambda x: -x[1])[:3]]}
@@ -306,7 +329,9 @@ def run(roots=None, manifest=None, ports=True, run_cmd=subprocess.run):
 
 def render(report):
     c = report["counts"]
-    out = [f"Lure check on {report['host']}: {report['files_checked']} files checked"
+    out = [f"Lure check on {report['host']}: {report['files_checked']} files"
+           + (f" and {report['agent_files_checked']} AI agent memory/instruction files"
+              if report.get("agent_files_checked") else "") + " checked"
            + ("" if report["ports_checked"] else " (open ports could not be listed)") + ".",
            f"Found {c['high']} high, {c['medium']} medium and {c['low']} low. Secret values are masked; nothing left "
            "this machine.", ""]
@@ -319,4 +344,55 @@ def render(report):
         out += ["", "Where an intruder would look first, so where baits catch them best:"]
         out += [f"    {d}" for d in report["plant_baits_near"]]
         out.append("    Put a bait file there with `lure init` / `lure generate`, then `lure record` it.")
+    return "\n".join(out)
+
+
+# ---- drift: what changed since the last check -----------------------------------------------------------
+def finding_key(f):
+    """A stable id for a finding: kind, place and masked evidence. Never contains a secret value."""
+    import hashlib
+    raw = "|".join(str(f.get(k) or "") for k in ("kind", "where", "line", "evidence"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
+
+
+def baseline_path(manifest):
+    return os.path.join(os.path.dirname(os.path.abspath(manifest or "baits/manifest.json")), "check-baseline.json")
+
+
+def load_baseline(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def save_baseline(path, report):
+    data = {"time": report.get("time"), "findings": {finding_key(f): {"kind": f["kind"], "severity": f["severity"],
+                                                                      "where": f["where"]}
+                                                     for f in report["findings"]}}
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def drift(old, report):
+    """(new findings, fixed findings) against a saved baseline. old None: everything is new."""
+    before = (old or {}).get("findings") or {}
+    now = {finding_key(f): f for f in report["findings"]}
+    new = [f for k, f in now.items() if k not in before]
+    fixed = [v for k, v in before.items() if k not in now]
+    return new, fixed
+
+
+def render_drift(old, new, fixed):
+    when = (old or {}).get("time") or "the last check"
+    out = [f"Since {when[:16]}: {len(new)} new and {len(fixed)} fixed."]
+    for f in sorted(new, key=lambda f: ORDER[f["severity"]]):
+        out.append(f"  NEW   [{f['severity'].upper()}] {f['kind']}: {f['where']}" + (f", line {f['line']}" if f.get("line") else ""))
+        out.append(f"        fix: {f['fix']}")
+    for f in fixed:
+        out.append(f"  FIXED [{f['severity'].upper()}] {f['kind']}: {f['where']}")
+    if not new and not fixed:
+        out.append("  Nothing changed.")
     return "\n".join(out)

@@ -99,7 +99,7 @@ def _finding(kind, severity, where, evidence, fix=None, line=None):
     return f
 
 
-def scan_text(path, text, collect=None):
+def scan_text(path, text, collect=None, notes=False):
     """collect: a list that receives (secret, kind, where, hint) for each high or medium finding with a value,
     for `lure guard`. Values only ever stay in memory."""
     findings, seen = [], set()
@@ -133,7 +133,7 @@ def scan_text(path, text, collect=None):
             findings.append(_finding("saved RDP login", "low", path, f"a saved username for {_rdp_host(text)}",
                                      "Fine if the password is not saved; keep the file out of shared folders."))
         return findings
-    is_code = os.path.splitext(name)[1] in CODE_EXT
+    is_code = os.path.splitext(name)[1] in CODE_EXT and not notes   # notes: memory files are prose, not code
     norm = path.replace("\\", "/").lower()
     is_test = bool(re.search(r"(?:^|/)(?:tests?|__tests__|spec|fixtures?)/|\.(?:test|spec)\.", norm))
     for no, line in enumerate(text.splitlines()[:20000], 1):
@@ -151,7 +151,9 @@ def scan_text(path, text, collect=None):
                 if PLACEHOLDER.match(val.strip().strip("\"'")) or looks_like_code(val):
                     break
                 if kind == "password or secret setting" and is_code and not _quoted_value(line, m):
-                    break               # in source code only a written-out "literal" is a stored secret
+                    break
+                if kind == "password or secret setting" and notes and val.isalpha():
+                    break               # in notes, "secrets = incident" is prose, not a password               # in source code only a written-out "literal" is a stored secret
                 key = re.match(r"\s*([\w.-]+)\s*[:=]", line)
                 ev = (f"{key.group(1)} = " if key and kind == "password or secret setting" else "") + mask(val)
             if (kind, ev) not in seen:
@@ -288,7 +290,7 @@ def port_findings(ports, lure_ports=frozenset()):
 ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
-def run(roots=None, manifest=None, ports=True, run_cmd=subprocess.run):
+def run(roots=None, manifest=None, ports=True, run_cmd=subprocess.run, agents=True, home=None):
     bait_names = _bait_names(manifest)
     skip = [os.path.dirname(os.path.abspath(manifest))] if manifest and os.path.exists(manifest) else []
     files, looked = scan_files(roots or default_roots(), skip=skip, bait_names=bait_names)
@@ -303,13 +305,23 @@ def run(roots=None, manifest=None, ports=True, run_cmd=subprocess.run):
             pass
     open_ports = listening_ports(run_cmd) if ports else []
     pf = port_findings(open_ports, lure_ports) if open_ports is not None else []
-    findings = sorted(files + pf, key=lambda f: (ORDER[f["severity"]], f["kind"], f["where"]))
+    agent, agent_files = [], 0
+    if agents:
+        from . import agentscan
+        home_n = os.path.normcase(os.path.abspath(home or os.path.expanduser("~")))
+        project_roots = [r for r in (roots or default_roots()) if os.path.normcase(os.path.abspath(r)) != home_n]
+        # named folders mean "check only these"; the per-user agent memory is checked by default or with home=
+        agent, agent_files = agentscan.run(project_roots, home=home, include_home=roots is None or home is not None)
+        known = {(f["where"], f.get("line"), f["kind"]) for f in files}
+        agent = [f for f in agent if (f["where"], f.get("line"), f["kind"]) not in known]
+    findings = sorted(files + pf + agent, key=lambda f: (ORDER[f["severity"]], f["kind"], f["where"]))
     folders = {}
     for f in files:
         if f["severity"] in ("high", "medium"):
             d = os.path.dirname(f["where"])
             folders[d] = folders.get(d, 0) + 1
     return {"host": socket.gethostname(), "files_checked": looked, "ports_checked": open_ports is not None,
+            "agent_files_checked": agent_files,
             "findings": findings,
             "counts": {s: sum(f["severity"] == s for f in findings) for s in ("high", "medium", "low")},
             "plant_baits_near": [d for d, _ in sorted(folders.items(), key=lambda x: -x[1])[:3]]}
@@ -317,7 +329,9 @@ def run(roots=None, manifest=None, ports=True, run_cmd=subprocess.run):
 
 def render(report):
     c = report["counts"]
-    out = [f"Lure check on {report['host']}: {report['files_checked']} files checked"
+    out = [f"Lure check on {report['host']}: {report['files_checked']} files"
+           + (f" and {report['agent_files_checked']} AI agent memory/instruction files"
+              if report.get("agent_files_checked") else "") + " checked"
            + ("" if report["ports_checked"] else " (open ports could not be listed)") + ".",
            f"Found {c['high']} high, {c['medium']} medium and {c['low']} low. Secret values are masked; nothing left "
            "this machine.", ""]

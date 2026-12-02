@@ -110,6 +110,8 @@ def main():
                                              "credential files in your home folder)")
     ck.add_argument("--manifest", default="baits/manifest.json", help="your bait set, so baits are not reported")
     ck.add_argument("--no-ports", action="store_true", help="skip the open-port check")
+    ck.add_argument("--no-agents", action="store_true",
+                    help="skip the AI agent memory check (Claude memory, CLAUDE.md, AGENTS.md, Cursor/Copilot rules, MCP servers)")
     ck.add_argument("--json", action="store_true", help="print the report as JSON")
 
     gu = sub.add_parser("guard", help="alert when one of your REAL secrets leaves (keeps only a salted fingerprint)")
@@ -280,7 +282,7 @@ def main():
         print("Released: AI agents can run again." if hold.release(p) else "There was no hold.")
     elif a.cmd == "check":
         from . import check
-        report = check.run(a.paths or None, manifest=a.manifest, ports=not a.no_ports)
+        report = check.run(a.paths or None, manifest=a.manifest, ports=not a.no_ports, agents=not a.no_agents)
         print(json.dumps(report, indent=2) if a.json else check.render(report))
         raise SystemExit(1 if report["counts"]["high"] else 0)
     elif a.cmd == "record":

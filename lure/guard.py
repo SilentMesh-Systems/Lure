@@ -136,4 +136,8 @@ def from_check(roots=None, manifest=None):
     check.scan_files(roots or check.default_roots(), skip=[os.path.dirname(os.path.abspath(manifest))]
                      if manifest and os.path.exists(manifest) else [],
                      bait_names=check._bait_names(manifest), collect=found)
+    from . import agentscan
+    home = os.path.normcase(os.path.expanduser("~"))
+    agentscan.run([r for r in check.default_roots() if os.path.normcase(os.path.abspath(r)) != home]
+                  if roots is None else roots, collect=found, include_home=roots is None)
     return found

@@ -113,6 +113,9 @@ def main():
     ck.add_argument("--no-agents", action="store_true",
                     help="skip the AI agent memory check (Claude memory, CLAUDE.md, AGENTS.md, Cursor/Copilot rules, MCP servers)")
     ck.add_argument("--json", action="store_true", help="print the report as JSON")
+    ck.add_argument("--since-last", action="store_true",
+                    help="report only what is new or fixed since the previous check (fingerprints of findings are "
+                         "saved next to the manifest; never secret values)")
 
     gu = sub.add_parser("guard", help="alert when one of your REAL secrets leaves (keeps only a salted fingerprint)")
     gu.add_argument("action", choices=["add", "secret", "list", "remove"],
@@ -135,6 +138,13 @@ def main():
     dg.add_argument("--webhook", help="also post it to this Slack/Teams/JSON webhook URL")
     dg.add_argument("--json", action="store_true", help="print the digest as JSON")
 
+    hk = sub.add_parser("hook", help="check an AI agent's tool call before it runs (agent hold and secret guard)")
+    hk.add_argument("mode", choices=["claude-code", "generic", "install"],
+                    help="claude-code: Claude Code PreToolUse hook; generic: JSON {tool, input} on stdin; "
+                         "install: add the claude-code hook to ~/.claude/settings.json (backup written first)")
+    hk.add_argument("--manifest", default="baits/manifest.json")
+    hk.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
+
     l = sub.add_parser("listen", help="alert when a bait credential is used")
     l.add_argument("--manifest", default="baits/manifest.json")
     l.add_argument("--webhook", help="POST each alert as JSON to this URL")
@@ -149,6 +159,9 @@ def main():
                                        "few minutes; that service alerts you if the pings stop")
     l.add_argument("--alive-file", help="tamper alarm: rewrite this small JSON file every few minutes, for local monitoring")
     l.add_argument("--alive-minutes", type=float, default=5, help="how often to check in (default 5 minutes)")
+    l.add_argument("--agent-watch-minutes", type=float, default=10,
+                   help="re-check AI agent memory and MCP configs this often and alert on anything new since start "
+                        "(default 10 minutes; 0 turns it off)")
     l.add_argument("--drill-days", type=float, default=30,
                    help="fire drill: one minute after start and then this often, Lure sends itself a test login and "
                         "confirms it is recorded; never delivered as an alarm (default 30 days; 0 turns it off)")
@@ -295,6 +308,10 @@ def main():
         if a.check:
             from . import check
             report = check.run(manifest=a.manifest)
+            bp = check.baseline_path(a.manifest)
+            old = check.load_baseline(bp)
+            report["new_since_last"] = len(check.drift(old, report)[0]) if old else None
+            check.save_baseline(bp, report)
         d = digest.build(log, manifest, days=a.days, check_report=report, hold_info=hold.active(hold.path_for(log)))
         if a.json:
             print(json.dumps(d, indent=2))
@@ -302,6 +319,14 @@ def main():
             sent = digest.send(d, notify.load_config().get("email") if a.email else None, a.webhook)
             if sent:
                 print("\nSent by " + " and ".join(sent) + ".")
+    elif a.cmd == "hook":
+        from . import agenthook
+        if a.mode == "claude-code":
+            raise SystemExit(agenthook.run_claude_code(a.manifest, a.log))
+        if a.mode == "generic":
+            raise SystemExit(agenthook.run_generic(a.manifest, a.log))
+        path, cmd = agenthook.install_claude_code(a.manifest, a.log)
+        print(f"Added to {path} (backup: {path}.before-lure):\n  {cmd}\nIt applies to new Claude Code sessions.")
     elif a.cmd == "hold":
         from . import hold
         p = hold.path_for(a.log)
@@ -315,6 +340,19 @@ def main():
     elif a.cmd == "check":
         from . import check
         report = check.run(a.paths or None, manifest=a.manifest, ports=not a.no_ports, agents=not a.no_agents)
+        from datetime import datetime, timezone
+        report["time"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if a.since_last:
+            bp = check.baseline_path(a.manifest)
+            old = check.load_baseline(bp)
+            new, fixed = check.drift(old, report)
+            check.save_baseline(bp, report)
+            if a.json:
+                print(json.dumps({"since": (old or {}).get("time"), "new": new, "fixed": fixed}, indent=2))
+            else:
+                print(check.render_drift(old, new, fixed) if old else
+                      check.render(report) + "\n\nSaved as the baseline: next time `--since-last` shows only changes.")
+            raise SystemExit(1 if any(f["severity"] == "high" for f in new) else 0)
         print(json.dumps(report, indent=2) if a.json else check.render(report))
         raise SystemExit(1 if report["counts"]["high"] else 0)
     elif a.cmd == "record":
@@ -378,6 +416,14 @@ def main():
                         print(json.dumps({"error": f"heartbeat failed: {e}"}), flush=True)
             threading.Thread(target=_beat, daemon=True).start()
             print(f"heartbeat: a 'still listening' message every {a.heartbeat_days:g} day(s)", flush=True)
+        if a.agent_watch_minutes and a.agent_watch_minutes > 0:
+            try:
+                from . import agentwatch
+                _, _, n = agentwatch.start(alerter, every=a.agent_watch_minutes * 60)
+                print(f"agent memory watch: every {a.agent_watch_minutes:g} minute(s); {n} existing finding(s) "
+                      "noted, only new ones alert (see `lure check`)", flush=True)
+            except Exception as e:
+                print(json.dumps({"error": f"agent memory watch could not start: {e}"}), flush=True)
         if a.drill_days and a.drill_days > 0:
             import threading
 

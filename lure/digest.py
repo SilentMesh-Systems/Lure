@@ -30,6 +30,9 @@ CATS = {
     "agent turned": ("AML.T0053 LLM Plugin Compromise",
                      "An AI agent was steered, often by hidden instructions in something it read. Check what it "
                      "read and did; `lure hold status` says whether agents are paused."),
+    "agent memory changed": ("AML.T0051 LLM Prompt Injection",
+                             "New text in an AI agent's memory or a new MCP server. If you did not add it, delete it "
+                             "and check what the agent did since."),
     "bait used": ("T1078 Valid Accounts", "Someone found a bait and tried it. Treat it as an intrusion: find the "
                                           "device at that address."),
     "password guessing": ("T1110 Brute Force",
@@ -91,6 +94,8 @@ def classify(events):
             cat = "alert flood"
         elif ev.get("bait_kind") == "guard":
             cat = "real secret left"
+        elif s == "agent-memory":
+            cat = "agent memory changed"
         elif s == "tool" or s.startswith(("egress:claude:", "egress:agent:", "egress:mcp:")):
             cat = "agent turned"
         elif ev.get("severity") == "high":
@@ -145,11 +150,12 @@ def build(log_path, manifest=None, days=7, now=None, check_report=None, hold_inf
         "agents_paused": hold_info,
         "last_drill": load_drill(log_path),
         "exposure": check_report and {"high": check_report["counts"]["high"],
-                                      "medium": check_report["counts"]["medium"]},
+                                      "medium": check_report["counts"]["medium"],
+                                      "new": check_report.get("new_since_last")},
     }
 
 
-SERIOUS = ("real secret left", "agent turned", "bait used")
+SERIOUS = ("real secret left", "agent turned", "agent memory changed", "bait used")
 
 
 def _period(d):
@@ -189,8 +195,9 @@ def render(d):
                      "Check that `lure listen` is running and its ports are open.")
     if d["exposure"]:
         e = d["exposure"]
-        lines.append(f"Exposure check: {e['high']} high and {e['medium']} medium finding(s) still to fix "
-                     "(run `lure check`)." if e["high"] or e["medium"] else "Exposure check: nothing found.")
+        lines.append(f"Exposure check: {e['high']} high and {e['medium']} medium finding(s) still to fix"
+                     + (f", {e['new']} new since the last check" if e.get("new") else "")
+                     + " (run `lure check --since-last`)." if e["high"] or e["medium"] else "Exposure check: nothing found.")
     lines += ["", f"What touched Lure {_period(d)}:"]
     shown = False
     for cat in ORDER:

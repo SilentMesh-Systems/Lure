@@ -88,10 +88,11 @@ class DigestTest(unittest.TestCase):
 
     def test_hold_and_exposure(self):
         path = log_with([])
-        d = digest.build(path, {}, now=NOW, hold_info={"since": "x"}, check_report={"counts": {"high": 2, "medium": 1}})
+        d = digest.build(path, {}, now=NOW, hold_info={"since": "x"},
+                         check_report={"counts": {"high": 2, "medium": 1}, "new_since_last": 1})
         text = digest.render(d)
         self.assertTrue(text.splitlines()[2].startswith("AI agents are paused"))
-        self.assertIn("2 high and 1 medium finding(s)", text)
+        self.assertIn("2 high and 1 medium finding(s) still to fix, 1 new since the last check", text)
 
     def test_only_the_period_is_counted(self):
         path = log_with([ev("medium", "http", "203.0.113.9", ago_h=24 * 8), ev("medium", "http", "203.0.113.8")])

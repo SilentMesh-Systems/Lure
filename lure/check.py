@@ -345,3 +345,54 @@ def render(report):
         out += [f"    {d}" for d in report["plant_baits_near"]]
         out.append("    Put a bait file there with `lure init` / `lure generate`, then `lure record` it.")
     return "\n".join(out)
+
+
+# ---- drift: what changed since the last check -----------------------------------------------------------
+def finding_key(f):
+    """A stable id for a finding: kind, place and masked evidence. Never contains a secret value."""
+    import hashlib
+    raw = "|".join(str(f.get(k) or "") for k in ("kind", "where", "line", "evidence"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
+
+
+def baseline_path(manifest):
+    return os.path.join(os.path.dirname(os.path.abspath(manifest or "baits/manifest.json")), "check-baseline.json")
+
+
+def load_baseline(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def save_baseline(path, report):
+    data = {"time": report.get("time"), "findings": {finding_key(f): {"kind": f["kind"], "severity": f["severity"],
+                                                                      "where": f["where"]}
+                                                     for f in report["findings"]}}
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def drift(old, report):
+    """(new findings, fixed findings) against a saved baseline. old None: everything is new."""
+    before = (old or {}).get("findings") or {}
+    now = {finding_key(f): f for f in report["findings"]}
+    new = [f for k, f in now.items() if k not in before]
+    fixed = [v for k, v in before.items() if k not in now]
+    return new, fixed
+
+
+def render_drift(old, new, fixed):
+    when = (old or {}).get("time") or "the last check"
+    out = [f"Since {when[:16]}: {len(new)} new and {len(fixed)} fixed."]
+    for f in sorted(new, key=lambda f: ORDER[f["severity"]]):
+        out.append(f"  NEW   [{f['severity'].upper()}] {f['kind']}: {f['where']}" + (f", line {f['line']}" if f.get("line") else ""))
+        out.append(f"        fix: {f['fix']}")
+    for f in fixed:
+        out.append(f"  FIXED [{f['severity'].upper()}] {f['kind']}: {f['where']}")
+    if not new and not fixed:
+        out.append("  Nothing changed.")
+    return "\n".join(out)

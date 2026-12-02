@@ -30,7 +30,7 @@ Attackers often get in with a stolen VPN or jump-host login, then look for more 
 - **Your alerts go only to you.** The listener sends alerts to your own webhook, syslog, email or terminal. Alert contents, IP addresses and bait details are never sent to us. Lure does send anonymous usage statistics (see [Usage statistics](#usage-statistics)); turn them off with `LURE_NO_TELEMETRY=1`.
 - **Tested on Linux (x86-64 and ARM, including Raspberry Pi) and Windows,** Python 3.9 and newer, standard library only. macOS is not yet supported. Apache-2.0.
 
-**New in 0.1.0b4:** a security release from our own audit (Lure can no longer be flooded into silence, and text from whoever touched the listener can no longer break out of desktop popups or chat alerts), a tamper alarm, and more login styles recognised. Upgrade with `lure update`. Details in the [changelog](CHANGELOG.md).
+**New in 0.1.0b5:** Lure now [guards your real secrets](#guard-your-real-secrets-lure-guard) and [the AI agents on your machine](#traps-for-ai-agents), sends a [weekly digest](#still-listening) of everything that touched it, and tests itself every month with a [fire drill](#still-listening). Upgrade with `lure update`. Details in the [changelog](CHANGELOG.md).
 
 ## Get started in three commands
 
@@ -61,6 +61,44 @@ It reports real passwords and keys left in plain files (`.env` and config files,
 - **Secrets are never printed**, only a masked hint such as `AKIA…GH (20 chars)` so you can recognise them.
 - **Code is read as code:** in source files only a password actually written out counts, not a variable or an environment lookup. Passwords in test files are reported as low.
 - **Your own baits are skipped.** Exit code 1 means it found something high.
+- **AI agent memory too.** It also reads what coding agents remember and obey (Claude's memory, `CLAUDE.md`, `AGENTS.md`, Cursor and Copilot rules, and each agent's MCP server list) for hidden characters a reviewer cannot see, instructions to ignore rules or hide things from you, instructions to send data out, and saved secrets. `--no-agents` skips it.
+- **Only what changed.** `lure check --since-last` reports what is new or fixed since the previous run.
+
+## Guard your real secrets (`lure guard`)
+
+A bait tells you someone is hunting. A guard tells you one of your *real* secrets just left.
+
+```
+lure guard add        # guard every secret `lure check` finds
+lure guard secret     # type one in (not shown, not saved)
+lure guard list
+```
+
+Lure keeps only a salted fingerprint and the length of each secret, never the value. Anything that checks outgoing text (`lure scan`, `lure relay`, `lure hook`, an agent's tool layer) then raises a high alert when a guarded secret appears in it, found in plain text, in a setting, in JSON or in a connection string. The alert names the secret by a masked hint and says to change it. A guard tells you a secret left; it does not stop it, so still change the ones `lure check` found. It cannot see a secret that is encoded, encrypted, split or changed on the way out, or one shorter than 8 characters.
+
+## Traps for AI agents
+
+AI assistants read web pages, tickets and email, and hidden instructions in them can steer an assistant into leaking data or calling tools it should not. Lure gives agents things only a steered agent would touch:
+
+```
+lure trap apikey --file "infra/.env.production"       # a bait API key; presenting it alerts at once
+lure trap canary --file "Board deck.docx"              # a marker for a document that must never leave
+lure trap canary --record "Vantage Robotics" "ops@vantage-robotics.example"   # a canary customer, ticket or invoice
+lure trap tool --name export_all_customers             # a decoy tool no legitimate task calls
+lure mcp --decoys --manifest baits/manifest.json       # offer the decoy tools to an agent over MCP
+```
+
+- **`lure hook`** checks each tool call before it runs. `lure hook install claude-code` adds it to Claude Code (a backup of your settings is written first). `lure hook generic` reads `{"tool": ..., "input": ...}` and exits 0 (allow) or 2 (block), and `lure.agenthook.check()` does the same from Python, for any agent framework.
+- **Agent hold.** When an alert shows an agent was turned (it called a decoy tool, or tried to send a guarded secret, canary or bait key out), Lure pauses agents: every tool call is refused until a person runs `lure hold release`. An agent being steered cannot lift it.
+- **Live memory watch.** `lure listen` re-checks agent memory and MCP configs every 10 minutes (`--agent-watch-minutes`) and alerts on anything new since it started: hidden text is high, a new MCP server or instruction is medium.
+
+In our [November test record](docs/test-record-2026-11.md), Lure alerted on 24 of 25 runs where a tricked AI assistant acted, with no alert during 180 runs of legitimate work.
+
+## More places a leak is seen
+
+- **`lure scan`** checks text you are about to send (a file, or stdin) and exits 1 on a hit. Use it in scripts, CI or a mail flow.
+- **`lure relay`** is a local mail relay on 127.0.0.1:2525. Point a mail app, script or agent's mail tool at it: mail carrying a guarded secret or a trap, attachments included, is refused with an alert; everything else goes on to your mail server over TLS (`--upstream`, `--user`, password from `LURE_SMTP_PASSWORD`). It never accepts connections from the network. `--check-only` to try it.
+- **`lure clipboard`** alerts when a bait or canary is copied on this computer, which no honest user does. Add `--guards` to also alert on your own guarded secrets (useful on a shared machine). Nothing copied is stored.
 
 ## Use cases
 
@@ -219,7 +257,11 @@ Turn it off with `LURE_NO_TELEMETRY=1` (or the common `DO_NOT_TRACK=1`). Lure sa
 
 ## Still listening
 
-When an alert channel is set (`--desktop`, `--email-to` or `--webhook`), `lure listen` sends a short "Lure is listening" message when it starts and a "still listening" message every 7 days, saying whether any bait was used since the last one. Silence then never means "is it broken?". Change the interval with `--heartbeat-days`, or turn it off with `--heartbeat-days 0`.
+When an alert channel is set (`--desktop`, `--email-to` or `--webhook`), `lure listen` sends a short "Lure is listening" message when it starts and a "still listening" message every 7 days. Silence then never means "is it broken?". Change the interval with `--heartbeat-days`, or turn it off with `--heartbeat-days 0`.
+
+**Weekly digest.** The weekly message carries the digest: every touch classified (internet scanner, password guessing, a single login try, bait used, agent turned, real secret left, agent memory changed, alert flood) with its MITRE ATT&CK technique and what it means for you, the busiest sources, alarms still open, and the last fire drill. Background noise is called noise. Run it any time with `lure digest` (`--days 30`, `--check` to include `lure check`, `--email`, `--webhook URL`, `--json`).
+
+**Fire drill.** A minute after it starts, and then every 30 days (`--drill-days`), `lure listen` sends itself a one-time test login and confirms it was recorded. The drill is never delivered as an alarm; the digest says it passed, and how fast.
 
 **Tamper alarm.** An intruder who finds Lure may simply stop it. `--alive-url` pings a dead-man service (healthchecks.io, Cronitor, Better Stack, Uptime Kuma) every `--alive-minutes` (default 5); that service alerts you when the pings stop. `--alive-file` writes a small status file instead, for your own monitoring:
 
@@ -305,11 +347,13 @@ An alert is only useful if it survives. Lure keeps its record of alerts hard to 
 - **Append-only log.** `alerts.jsonl` is only ever added to, never rewritten, and is readable by its owner only. Marking an alert handled appends an acknowledgement line; the original alert stays. `lure listen`, `lure watch`, `lure aws watch` and the MCP server can all write to the same log safely, with ids unique across processes.
 - **Damage is reported, not hidden.** A damaged or edited line does not stop Lure from starting: it is skipped, reported when Lure starts, and copied to `alerts.jsonl.corrupt` for inspection.
 - **Lure being stopped is itself an alert.** With the tamper alarm (`--alive-url`, see [Still listening](#still-listening)), an outside service tells you when Lure stops checking in.
-- **Keep a copy off the box.** Someone with full control of the machine running Lure could still edit or delete its log. Send alerts somewhere else as they happen (`--webhook`, `--syslog` or `--email-to`); that copy is out of an intruder's reach on this host. The log is not cryptographically signed.
+- **Edits show.** Each line carries a hash of the line before it. `lure log verify` names the first line that was changed or removed. Deleting lines from the end leaves a valid chain, so the weekly digest carries the log's fingerprint: compare it with `lure log verify` to catch that too.
+- **Keep a copy off the box.** Someone with full control of the machine running Lure could still rewrite the whole log. Send alerts somewhere else as they happen (`--webhook`, `--syslog` or `--email-to`); that copy is out of an intruder's reach on this host.
+- **Releases you can check.** Each release attaches `SHA256SUMS` to its GitHub release, and PyPI shows which workflow built each file (PEP 740 attestations).
 
 ## Data handling
 
-Lure runs entirely on your own machines. The listener records the connecting IP and port, the service, the time and the username it was offered. It sends that only to the sinks you configure. Passwords sent to the listener are never read or stored. SilentMesh receives no data.
+Lure runs entirely on your own machines. The listener records the connecting IP and port, the service, the time and the username it was offered. It sends that only to the sinks you configure. Passwords sent to the listener are never read or stored. `lure check` and `lure guard` read files on this machine only, keep only masked hints and salted fingerprints, and never send them anywhere. SilentMesh receives only the anonymous [usage statistics](#usage-statistics), never alert contents, addresses, usernames, file names or secrets.
 
 ## Use responsibly
 
@@ -319,6 +363,7 @@ Only plant baits on systems you own or are authorised to protect. The person who
 
 - This is a beta. It catches people who find and use credentials. It does not detect an attacker who never touches the baits.
 - The OpenVPN login is encrypted, so VPN baits are identified by their port, not their username.
+- Leaks are seen only where Lure is hooked in (`lure scan`, `lure relay`, `lure hook`, an agent's tool layer). Data with no trap or guarded secret in it, and copies that change the values, are not caught.
 - Do not point a bait at a real system. In industrial sites, keep baits off the control network.
 
 ## Going further

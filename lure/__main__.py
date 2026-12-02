@@ -126,6 +126,15 @@ def main():
     ho.add_argument("action", choices=["status", "release"])
     ho.add_argument("--log", default="alerts.jsonl", help="the alert log; the hold file sits next to it")
 
+    dg = sub.add_parser("digest", help="the weekly digest: what touched Lure, classified, with what it means")
+    dg.add_argument("--manifest", default="baits/manifest.json")
+    dg.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
+    dg.add_argument("--days", type=int, default=7)
+    dg.add_argument("--check", action="store_true", help="also run `lure check` and include its counts")
+    dg.add_argument("--email", action="store_true", help="also email it (uses the `lure notify` email settings)")
+    dg.add_argument("--webhook", help="also post it to this Slack/Teams/JSON webhook URL")
+    dg.add_argument("--json", action="store_true", help="print the digest as JSON")
+
     l = sub.add_parser("listen", help="alert when a bait credential is used")
     l.add_argument("--manifest", default="baits/manifest.json")
     l.add_argument("--webhook", help="POST each alert as JSON to this URL")
@@ -270,6 +279,26 @@ def main():
             if not a.args:
                 raise SystemExit("lure: guard remove needs the guard id (see lure guard list)")
             print(f"removed {guard.remove(a.manifest, a.args[0])} guard(s)")
+    elif a.cmd == "digest":
+        import os
+        from . import digest, hold, notify
+        log = a.log or digest.default_log(a.manifest)
+        try:
+            with open(a.manifest, encoding="utf-8") as f:
+                manifest = json.load(f)
+        except (OSError, ValueError):
+            manifest = {}
+        report = None
+        if a.check:
+            from . import check
+            report = check.run(manifest=a.manifest)
+        d = digest.build(log, manifest, days=a.days, check_report=report, hold_info=hold.active(hold.path_for(log)))
+        if a.json:
+            print(json.dumps(d, indent=2))
+        else:
+            sent = digest.send(d, notify.load_config().get("email") if a.email else None, a.webhook)
+            if sent:
+                print("\nSent by " + " and ".join(sent) + ".")
     elif a.cmd == "hold":
         from . import hold
         p = hold.path_for(a.log)

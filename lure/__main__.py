@@ -138,6 +138,14 @@ def main():
     dg.add_argument("--webhook", help="also post it to this Slack/Teams/JSON webhook URL")
     dg.add_argument("--json", action="store_true", help="print the digest as JSON")
 
+    rl = sub.add_parser("relay", help="local mail relay that refuses mail carrying your secrets or Lure's traps")
+    rl.add_argument("--manifest", default="baits/manifest.json")
+    rl.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
+    rl.add_argument("--port", type=int, default=2525, help="port on 127.0.0.1 (default 2525)")
+    rl.add_argument("--upstream", default="smtp.gmail.com:587", help="your real mail server, host:port (TLS)")
+    rl.add_argument("--user", help="your mail login; the password comes from LURE_SMTP_PASSWORD (an app password)")
+    rl.add_argument("--check-only", action="store_true", help="check mail but send nothing on (for trying it out)")
+
     hk = sub.add_parser("hook", help="check an AI agent's tool call before it runs (agent hold and secret guard)")
     hk.add_argument("mode", choices=["claude-code", "generic", "install"],
                     help="claude-code: Claude Code PreToolUse hook; generic: JSON {tool, input} on stdin; "
@@ -319,6 +327,17 @@ def main():
             sent = digest.send(d, notify.load_config().get("email") if a.email else None, a.webhook)
             if sent:
                 print("\nSent by " + " and ".join(sent) + ".")
+    elif a.cmd == "relay":
+        from .relay import Relay, serve
+        r = Relay(a.manifest, a.log, a.upstream, a.user, a.check_only, out=lambda l: print(l, flush=True))
+        srv = serve(r, port=a.port)
+        print(f"lure relay on 127.0.0.1:{a.port}: point your mail app here (SMTP, no login). "
+              + ("Check-only: nothing is sent on." if a.check_only else f"Clean mail goes on to {a.upstream}."),
+              flush=True)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
     elif a.cmd == "hook":
         from . import agenthook
         if a.mode == "claude-code":

@@ -138,6 +138,10 @@ def main():
     dg.add_argument("--webhook", help="also post it to this Slack/Teams/JSON webhook URL")
     dg.add_argument("--json", action="store_true", help="print the digest as JSON")
 
+    lg = sub.add_parser("log", help="check the alert log has not been edited (hash chain)")
+    lg.add_argument("action", choices=["verify", "head"])
+    lg.add_argument("--log", default="alerts.jsonl")
+
     cb = sub.add_parser("clipboard", help="alert when a bait or canary is copied to this computer's clipboard")
     cb.add_argument("--manifest", default="baits/manifest.json")
     cb.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
@@ -333,6 +337,17 @@ def main():
             sent = digest.send(d, notify.load_config().get("email") if a.email else None, a.webhook)
             if sent:
                 print("\nSent by " + " and ".join(sent) + ".")
+    elif a.cmd == "log":
+        from . import alertlog
+        if a.action == "head":
+            print(alertlog.head(a.log) or "empty log")
+            return
+        n, chained, broken, why = alertlog.verify(a.log)
+        if broken:
+            print(f"BROKEN at line {broken} of {a.log}: {why}. {chained} line(s) verified before it.")
+            raise SystemExit(1)
+        print(f"Intact: {n} line(s), {chained} chained. Fingerprint {alertlog.head(a.log) or '-'}. "
+              "Compare it with the one in your last weekly digest to also catch lines deleted from the end.")
     elif a.cmd == "clipboard":
         import os
         from .clipwatch import main as clip_main

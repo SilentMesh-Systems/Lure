@@ -149,6 +149,7 @@ def build(log_path, manifest=None, days=7, now=None, check_report=None, hold_inf
                              "bait": e.get("bait_file")} for e, c in classified if e in open_high][:10],
         "agents_paused": hold_info,
         "last_drill": load_drill(log_path),
+        "log_fingerprint": alertlog.head(log_path),
         "exposure": check_report and {"high": check_report["counts"]["high"],
                                       "medium": check_report["counts"]["medium"],
                                       "new": check_report.get("new_since_last")},
@@ -215,6 +216,9 @@ def render(d):
     if d["sources"]:
         lines += ["", "Busiest sources:"]
         lines += [f"  {s['ip']:<18} {s['where']:<13} {s['count']:>4}  mostly {s['mostly']}" for s in d["sources"]]
+    if d.get("log_fingerprint"):
+        lines += ["", f"Alert log fingerprint: {d['log_fingerprint'][:16]}. Keep this message: `lure log verify` "
+                      "shows the same value unless lines were removed."]
     if d["needs_attention"]:
         lines += ["", "Still open (not marked handled):"]
         lines += [f"  #{a['id']}  {a['time'][:16]}  {a['category']}  from {a['source']}"

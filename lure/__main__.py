@@ -149,6 +149,9 @@ def main():
                                        "few minutes; that service alerts you if the pings stop")
     l.add_argument("--alive-file", help="tamper alarm: rewrite this small JSON file every few minutes, for local monitoring")
     l.add_argument("--alive-minutes", type=float, default=5, help="how often to check in (default 5 minutes)")
+    l.add_argument("--drill-days", type=float, default=30,
+                   help="fire drill: one minute after start and then this often, Lure sends itself a test login and "
+                        "confirms it is recorded; never delivered as an alarm (default 30 days; 0 turns it off)")
     l.add_argument("--ui-host", default="127.0.0.1", help="dashboard address; keep 127.0.0.1 unless you know why")
     l.add_argument("--ui-port", type=int, default=8765)
     l.add_argument("--log", help="append alerts to this JSON-lines file (default: alerts.jsonl next to the manifest)")
@@ -375,6 +378,23 @@ def main():
                         print(json.dumps({"error": f"heartbeat failed: {e}"}), flush=True)
             threading.Thread(target=_beat, daemon=True).start()
             print(f"heartbeat: a 'still listening' message every {a.heartbeat_days:g} day(s)", flush=True)
+        if a.drill_days and a.drill_days > 0:
+            import threading
+
+            def _drills():
+                import time as _t
+                from .digest import run_drill
+                _t.sleep(60)
+                while True:
+                    try:
+                        r = run_drill(alerter, "127.0.0.1", a.http)
+                        print(json.dumps({"drill": "passed" if r.get("ok") else "FAILED",
+                                          **{k: v for k, v in r.items() if k != "ok"}}), flush=True)
+                    except Exception as e:
+                        print(json.dumps({"error": f"fire drill failed: {e}"}), flush=True)
+                    _t.sleep(a.drill_days * 86400)
+            threading.Thread(target=_drills, daemon=True).start()
+            print(f"fire drill: one minute after start, then every {a.drill_days:g} day(s)", flush=True)
         if a.alive_url or a.alive_file:
             from . import alive
             if a.alive_minutes <= 0:

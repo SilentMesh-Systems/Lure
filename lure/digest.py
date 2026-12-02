@@ -85,7 +85,7 @@ def classify(events):
     out = []
     for ev in events:
         s = ev.get("service") or ""
-        if ev.get("demo") or ev.get("acknowledged_by") == "setup-test":
+        if ev.get("demo") or ev.get("drill") or ev.get("acknowledged_by") == "setup-test":
             cat = "test"
         elif s == "flood":
             cat = "alert flood"
@@ -143,6 +143,7 @@ def build(log_path, manifest=None, days=7, now=None, check_report=None, hold_inf
         "needs_attention": [{"id": e.get("id"), "time": e.get("time"), "category": c, "source": e.get("source"),
                              "bait": e.get("bait_file")} for e, c in classified if e in open_high][:10],
         "agents_paused": hold_info,
+        "last_drill": load_drill(log_path),
         "exposure": check_report and {"high": check_report["counts"]["high"],
                                       "medium": check_report["counts"]["medium"]},
     }
@@ -179,6 +180,13 @@ def render(d):
     if d["guarding_days"] is not None:
         guard += f" On watch for {d['guarding_days']} day(s)."
     lines.append(guard)
+    dr = d.get("last_drill")
+    if dr and dr.get("ok"):
+        lines.append(f"Fire drill passed {dr['time'][:10]}: a test login reached the listener and was recorded in "
+                     f"{dr['ms']} ms. Your alarm works.")
+    elif dr:
+        lines.append(f"Fire drill FAILED {dr['time'][:10]}: {dr.get('error') or 'the test login was not recorded'}. "
+                     "Check that `lure listen` is running and its ports are open.")
     if d["exposure"]:
         e = d["exposure"]
         lines.append(f"Exposure check: {e['high']} high and {e['medium']} medium finding(s) still to fix "
@@ -228,6 +236,53 @@ def send(d, notify_cfg=None, webhook=None, out=print):
         notify.email(notify_cfg, "Lure weekly digest: " + headline(d), text)
         sent.append("email")
     return sent
+
+
+def _drill_path(log_path):
+    return os.path.join(os.path.dirname(os.path.abspath(log_path)), "drill.json")
+
+
+def save_drill(log_path, result):
+    p = _drill_path(log_path)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(result, f)
+    os.replace(p + ".tmp", p)
+
+
+def load_drill(log_path):
+    try:
+        with open(_drill_path(log_path), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def run_drill(alerter, host, port, wait=5.0, send=None):
+    """Fire drill: send a one-time test login to our own HTTP listener and confirm the alerter recorded it.
+    Recorded as a drill (never delivered as an alarm). Returns the result, also saved next to the log."""
+    import time
+    from datetime import datetime, timezone
+    user = alerter.start_drill()
+    send = send or _send_http
+    err = None
+    try:
+        send(host, port, user)
+    except OSError as e:
+        err = f"could not reach the listener at {host}:{port} ({e})"
+    deadline = time.time() + wait
+    while err is None and alerter.drill_result is None and time.time() < deadline:
+        time.sleep(0.05)
+    result = alerter.drill_result or {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ok": False,
+                                      "error": err or "the test login reached no listener within 5 seconds"}
+    alerter.drill_user = None
+    if alerter.log:
+        save_drill(alerter.log, result)
+    return result
+
+
+def _send_http(host, port, user):
+    from .selftest import _http
+    _http(host, port, user)
 
 
 def default_log(manifest_path):

@@ -376,8 +376,35 @@ class Alerter:
                     if e.get("id") in acked:
                         e["acknowledged"] = True
 
+    # ---- fire drill: Lure tests itself end to end, without paging anyone ----------------------------------
+    drill_user = None
+
+    def start_drill(self):
+        """Arm a one-time drill username; the next login with it is recorded as a drill, never delivered."""
+        import secrets as _s
+        self.drill_user = "lure-drill-" + _s.token_hex(6)
+        self._drill_started = time.time()
+        self.drill_result = None
+        return self.drill_user
+
+    def _drill_seen(self, service, src_ip, src_port, now):
+        ms = round((time.time() - getattr(self, "_drill_started", time.time())) * 1000)
+        ev = {"time": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"), "severity": "info",
+              "service": service, "source": f"{src_ip}:{src_port}", "username": self.drill_user, "drill": True,
+              "bait_file": None, "why": f"fire drill: Lure's own test login reached the listener and was recorded "
+                                        f"in {ms} ms"}
+        self.drill_user = None
+        self.drill_result = {"time": ev["time"], "ok": True, "ms": ms, "service": service}
+        self._emit(ev, deliver=False)
+        if self.log:
+            from . import digest as _digest
+            _digest.save_drill(self.log, self.drill_result)
+        return None
+
     def event(self, service, src_ip, src_port, username, now=None, local_port=None, source_detail=None):
         now = time.time() if now is None else now
+        if username and self.drill_user and username == self.drill_user:
+            return self._drill_seen(service, src_ip, src_port, now)
         bait = self.by_user.get(username) if username else None
         if bait is None and username is None and local_port in self.by_port:
             bait = self.by_port[local_port]
@@ -638,7 +665,18 @@ class Alerter:
             text = (f"Listening on {where}. {files} bait files armed. "
                     + (f"{len(new)} bait login(s) since the last check; see the dashboard." if new
                        else "No bait has been used since the last check. All quiet."))
-        self.out(json.dumps({"heartbeat": title, "message": text}))
+        short = text
+        if not started and self.log:
+            # the weekly message carries the digest: what touched Lure, classified, and the last fire drill
+            try:
+                from . import digest as _digest, hold as _hold
+                d = _digest.build(self.log, self.manifest, days=max(1, round(every_days)),
+                                  hold_info=_hold.active(_hold.path_for(self.log)))
+                text = text + "\n\n" + _digest.render(d)
+                short = short + " " + _digest.headline(d)
+            except Exception as e:      # the heartbeat itself must never fail because of the digest
+                self.out(json.dumps({"error": f"digest failed: {e}"}))
+        self.out(json.dumps({"heartbeat": title, "message": short}))
         if self.webhook:
             try:
                 nt = _ntfy(self.webhook)
@@ -651,7 +689,7 @@ class Alerter:
         if self.desktop:
             from .notify import desktop
             try:
-                desktop(title, text)
+                desktop(title, short)
             except Exception as e:
                 self.out(json.dumps({"error": f"heartbeat popup failed: {e}"}))
         if self.email:

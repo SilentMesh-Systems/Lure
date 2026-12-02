@@ -435,8 +435,16 @@ def rotate(manifest_path, out_dir=None, **kwargs):
     for k in ("http", "rdp"):
         if (old.get("ports") or {}).get(k):
             kwargs.setdefault(f"{k}_port", old["ports"][k])
-    return generate(old["listener"], out_dir, site=old.get("site", "site"),
-                    profile=kwargs.pop("profile", old.get("profile", "it")), retired=retired, **kwargs)
+    new = generate(old["listener"], out_dir, site=old.get("site", "site"),
+                   profile=kwargs.pop("profile", old.get("profile", "it")), retired=retired, **kwargs)
+    if old.get("guards"):
+        # guards describe real secrets, not baits: they carry over unchanged
+        new["guards"], new["guard_salt"] = old["guards"], old["guard_salt"]
+        path = os.path.join(out_dir, "manifest.json")
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(new, f, indent=2)
+        os.replace(path + ".tmp", path)
+    return new
 
 
 def record(manifest_path, bait, location):

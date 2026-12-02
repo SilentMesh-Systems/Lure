@@ -287,8 +287,11 @@ class Alerter:
     MAX_REPEATS_LOGGED = 50
 
     def __init__(self, manifest, webhook=None, syslog=None, window=600, max_per_window=20, out=print, log=None,
-                 merge_window=0, desktop=False, email=None, demo=False):
+                 merge_window=0, desktop=False, email=None, demo=False, hold=True):
         self._set_baits(manifest)
+        # Agent hold: an alert that shows an AI agent was turned pauses agents (see lure/hold.py).
+        from . import hold as _hold
+        self.hold_path = _hold.path_for(log) if hold and log else None
         self.webhook, self.syslog, self.out = webhook, syslog, out
         self.desktop, self.email, self.demo = desktop, email, demo
         self.update_available = None
@@ -342,6 +345,8 @@ class Alerter:
 
     def _set_baits(self, manifest):
         self.by_user = {b["username"]: b for b in manifest.get("baits", [])}
+        for g in manifest.get("guards") or []:
+            self.by_user[g["username"]] = g
         # Services whose username cannot be read (OpenVPN) are identified by port.
         # Only live baits own a port; a rotated set reuses the same ports.
         self.by_port = {b["port"]: b for b in manifest.get("baits", []) if b.get("port") and not b.get("retired")}
@@ -395,6 +400,8 @@ class Alerter:
                     if bait and service == "aws" else
                     "a decoy tool was called: no legitimate task uses it, so an agent or script was turned"
                     if bait and service == "tool" else
+                    "one of your REAL secrets left through " + service[7:] + ": change it now"
+                    if bait and bait.get("fp") and service.startswith("egress:") else
                     "a canary document or bait key left through " + service[7:] + ": someone copied it out"
                     if bait and service.startswith("egress:") else
                     "a bait API key was presented to the listener: someone found it and tried it"
@@ -409,6 +416,9 @@ class Alerter:
             ev["bait_kind"] = bait["service"]
             if bait.get("record"):
                 ev["canary_record"] = True
+        if bait and bait.get("fp"):
+            ev["bait_kind"] = "guard"
+            ev["guard_hint"] = bait.get("hint")
         if source_detail:
             ev["detail"] = source_detail
         if self.demo:
@@ -502,6 +512,15 @@ class Alerter:
             if ex:
                 detail["excerpt"] = ex[:200]
             ev = self.event("egress:" + channel, src_ip, 0, b["username"], now=now, source_detail=detail)
+            if ev:
+                out.append(ev)
+        from . import guard
+        for g in guard.scan(text, self.manifest):
+            # never an excerpt: it would copy the real secret into the alert log
+            detail = dict(source_detail or {}, channel=channel)
+            if external is not None:
+                detail["external"] = external
+            ev = self.event("egress:" + channel, src_ip, 0, g["username"], now=now, source_detail=detail)
             if ev:
                 out.append(ev)
         return out
@@ -654,6 +673,13 @@ class Alerter:
             self.history.append(ev)
             if self.log:
                 alertlog.append_alert(self.log, ev)
+        if self.hold_path:
+            from . import hold as _hold
+            if _hold.qualifies(ev):
+                try:
+                    _hold.set_hold(self.hold_path, ev)
+                except OSError as e:
+                    self.out(json.dumps({"error": f"could not pause agents: {e}"}))
         if not deliver:
             return
         self.out(line)

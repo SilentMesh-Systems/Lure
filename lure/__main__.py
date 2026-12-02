@@ -112,6 +112,18 @@ def main():
     ck.add_argument("--no-ports", action="store_true", help="skip the open-port check")
     ck.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    gu = sub.add_parser("guard", help="alert when one of your REAL secrets leaves (keeps only a salted fingerprint)")
+    gu.add_argument("action", choices=["add", "secret", "list", "remove"],
+                    help="add: guard every secret `lure check` finds; secret: type one in; list; remove ID")
+    gu.add_argument("args", nargs="*", help="add: folders to check; remove: the guard id")
+    gu.add_argument("--manifest", default="baits/manifest.json")
+    gu.add_argument("--kind", default="password", help="secret: what it is, e.g. 'database password'")
+    gu.add_argument("--where", default="typed in", help="secret: where it is stored, for the alert")
+
+    ho = sub.add_parser("hold", help="AI agents are paused after an agent alert: see why, or release them")
+    ho.add_argument("action", choices=["status", "release"])
+    ho.add_argument("--log", default="alerts.jsonl", help="the alert log; the hold file sits next to it")
+
     l = sub.add_parser("listen", help="alert when a bait credential is used")
     l.add_argument("--manifest", default="baits/manifest.json")
     l.add_argument("--webhook", help="POST each alert as JSON to this URL")
@@ -230,6 +242,42 @@ def main():
         hits = [ev for t in texts for ev in alerter.observe(a.channel, t, external=not a.internal)]
         alerter.flush(5)
         raise SystemExit(1 if hits else 0)
+    elif a.cmd == "guard":
+        from . import guard, check
+        if a.action == "add":
+            items = guard.from_check(a.args or None, manifest=a.manifest)
+            added, already = guard.add(a.manifest, items)
+            for g in added:
+                print(f"guarding {g['kind']} {g['hint']}  in {g['file']}  ({g['id']})")
+            print(f"{len(added)} new guard(s), {already} already guarded. Only salted fingerprints were saved; "
+                  "a running listener picks them up on its next reload.")
+        elif a.action == "secret":
+            import getpass
+            value = getpass.getpass("Secret to guard (not shown, not saved): ")
+            added, already = guard.add(a.manifest, [(value, a.kind, a.where, check.mask(value))])
+            print("already guarded" if already else
+                  f"guarding {added[0]['kind']} {added[0]['hint']} ({added[0]['id']})" if added else
+                  f"not guarded: a secret must be {guard.MIN_LEN} to {guard.MAX_LEN} characters")
+        elif a.action == "list":
+            with open(a.manifest, encoding="utf-8") as f:
+                gs = json.load(f).get("guards") or []
+            for g in gs:
+                print(f"{g['id']}  {g['kind']} {g['hint']}  in {g['file']}")
+            print(f"{len(gs)} guard(s).")
+        else:
+            if not a.args:
+                raise SystemExit("lure: guard remove needs the guard id (see lure guard list)")
+            print(f"removed {guard.remove(a.manifest, a.args[0])} guard(s)")
+    elif a.cmd == "hold":
+        from . import hold
+        p = hold.path_for(a.log)
+        h = hold.active(p)
+        if a.action == "status":
+            print(hold.message(h) if h else "No hold: AI agents are running normally.")
+            if h and h.get("more_alerts"):
+                print(f"{h['more_alerts']} more agent alert(s) since then. See the dashboard or `lure explain`.")
+            raise SystemExit(1 if h else 0)
+        print("Released: AI agents can run again." if hold.release(p) else "There was no hold.")
     elif a.cmd == "check":
         from . import check
         report = check.run(a.paths or None, manifest=a.manifest, ports=not a.no_ports)

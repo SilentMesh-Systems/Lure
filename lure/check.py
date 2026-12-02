@@ -99,7 +99,9 @@ def _finding(kind, severity, where, evidence, fix=None, line=None):
     return f
 
 
-def scan_text(path, text):
+def scan_text(path, text, collect=None):
+    """collect: a list that receives (secret, kind, where, hint) for each high or medium finding with a value,
+    for `lure guard`. Values only ever stay in memory."""
     findings, seen = [], set()
     name = os.path.basename(path).lower()
     if name.endswith(".csv") and re.match(r"(?i)\W*name\W*,\W*url\W*,\W*username\W*,\W*password", text) or \
@@ -111,11 +113,17 @@ def scan_text(path, text):
         n = sum(1 for ln in text.splitlines() if "://" in ln and "@" in ln)
         if n:
             findings.append(_finding("git saved credentials", "high", path, f"{n} saved login(s) with tokens"))
+            if collect is not None:
+                for t in re.findall(r"://[^:/@\s]+:([^@\s]+)@", text):
+                    collect.append((t, "git saved credentials", path, mask(t)))
         return findings
     if name == "credentials" and os.path.basename(os.path.dirname(path)) == ".aws":
         n = len(re.findall(r"(?im)^\s*aws_secret_access_key\s*=", text))
         if n:
             findings.append(_finding("AWS credentials file", "high", path, f"{n} AWS secret key(s)"))
+            if collect is not None:
+                for t in re.findall(r"(?im)^\s*aws_secret_access_key\s*=\s*(\S+)", text):
+                    collect.append((t, "AWS secret key", path, mask(t)))
         return findings
     if name.endswith(".rdp"):
         if re.search(r"(?im)^password 51:b:", text):
@@ -130,6 +138,7 @@ def scan_text(path, text):
     is_test = bool(re.search(r"(?:^|/)(?:tests?|__tests__|spec|fixtures?)/|\.(?:test|spec)\.", norm))
     for no, line in enumerate(text.splitlines()[:20000], 1):
         for kind, sev, rx, grp in LINE_RULES:
+            val = None
             m = rx.search(line)
             if not m:
                 continue
@@ -153,6 +162,8 @@ def scan_text(path, text):
                                              line=no))
                 else:
                     findings.append(_finding(kind, sev, path, ev, line=no))
+                    if collect is not None and val:
+                        collect.append((val.strip().strip("\"'`"), kind, f"{path}, line {no}", ev))
             break
     return findings
 
@@ -179,7 +190,7 @@ def _bait_names(manifest_path):
     return frozenset(os.path.normcase(os.path.basename(str(b["file"]))) for b in m.get("baits", []) if b.get("file"))
 
 
-def scan_files(roots, skip=(), bait_names=frozenset()):
+def scan_files(roots, skip=(), bait_names=frozenset(), collect=None):
     """Walk roots (home itself only one level deep) and return findings."""
     findings, looked, home = [], 0, os.path.normcase(os.path.expanduser("~"))
     skip = {os.path.normcase(os.path.abspath(s)) for s in skip}
@@ -216,7 +227,7 @@ def scan_files(roots, skip=(), bait_names=frozenset()):
                 except OSError:
                     continue
                 looked += 1
-                findings.extend(scan_text(path, text))
+                findings.extend(scan_text(path, text, collect))
     return findings, looked
 
 

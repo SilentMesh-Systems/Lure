@@ -37,7 +37,7 @@ LINE_RULES = [
      re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s@/]{4,})@[^\s/]+", re.I), 1),
     ("password or secret setting", "medium",
      re.compile(r"""(?i)\b[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)"""
-                r"""[\w.-]*\s*[:=]\s*["'`]?([^\s"'`#;,]{6,})"""), 1),
+                r"""[\w.-]*\s*[:=]\s*["'`]?([^\s"'`#;,][^\s"'`;,]{5,})"""), 1),
 ]
 CODE_EXT = {".js", ".ts", ".jsx", ".tsx", ".py", ".ps1", ".sh", ".bat", ".cmd", ".md", ".java", ".go", ".rb",
             ".php", ".cs"}
@@ -87,8 +87,8 @@ def mask(value):
     """A hint that lets the owner recognise a secret without revealing it."""
     v = value.strip()
     if len(v) <= 8:
-        return f"{v[:1]}… ({len(v)} chars)"
-    return f"{v[:4]}…{v[-2:]} ({len(v)} chars)"
+        return f"{v[:1]}... ({len(v)} chars)"
+    return f"{v[:4]}...{v[-2:]} ({len(v)} chars)"
 
 
 def _finding(kind, severity, where, evidence, fix=None, line=None):

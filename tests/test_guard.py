@@ -28,8 +28,8 @@ def _manifest(d, items):
 class GuardTest(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
-        self.path, self.m = _manifest(self.d, [(DB_PASS, "database password", "C:\\app\\.env, line 3", "Tq9!…X$ (15 chars)"),
-                                               (AWS_SECRET, "AWS secret key", "~/.aws/credentials", "wJal…E1 (40 chars)")])
+        self.path, self.m = _manifest(self.d, [(DB_PASS, "database password", "C:\\app\\.env, line 3", "Tq9!...X$ (15 chars)"),
+                                               (AWS_SECRET, "AWS secret key", "~/.aws/credentials", "wJal...E1 (40 chars)")])
 
     def test_only_a_fingerprint_is_saved(self):
         raw = open(self.path, encoding="utf-8").read()

@@ -138,6 +138,12 @@ def main():
     dg.add_argument("--webhook", help="also post it to this Slack/Teams/JSON webhook URL")
     dg.add_argument("--json", action="store_true", help="print the digest as JSON")
 
+    cb = sub.add_parser("clipboard", help="alert when a bait or canary is copied to this computer's clipboard")
+    cb.add_argument("--manifest", default="baits/manifest.json")
+    cb.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
+    cb.add_argument("--guards", action="store_true", help="also alert when one of your guarded real secrets is copied")
+    cb.add_argument("--every", type=float, default=1.0, help="seconds between checks (default 1)")
+
     rl = sub.add_parser("relay", help="local mail relay that refuses mail carrying your secrets or Lure's traps")
     rl.add_argument("--manifest", default="baits/manifest.json")
     rl.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
@@ -327,6 +333,11 @@ def main():
             sent = digest.send(d, notify.load_config().get("email") if a.email else None, a.webhook)
             if sent:
                 print("\nSent by " + " and ".join(sent) + ".")
+    elif a.cmd == "clipboard":
+        import os
+        from .clipwatch import main as clip_main
+        clip_main(a.manifest, a.log or os.path.join(os.path.dirname(os.path.abspath(a.manifest)), "alerts.jsonl"),
+                  a.guards, a.every)
     elif a.cmd == "relay":
         from .relay import Relay, serve
         r = Relay(a.manifest, a.log, a.upstream, a.user, a.check_only, out=lambda l: print(l, flush=True))

@@ -525,7 +525,7 @@ class Alerter:
         self._emit(ev)
         return ev
 
-    def observe(self, channel, text, src_ip="127.0.0.1", now=None, source_detail=None, external=None):
+    def observe(self, channel, text, src_ip="127.0.0.1", now=None, source_detail=None, external=None, excerpt=True):
         """Call with anything about to leave (an email, ticket, HTTP body, chat message). Alerts when a canary
         marker or record, a bait API key or a bait login name is in it. external: True when the text goes
         outside the organisation, False when it stays inside (canary records then stay quiet), None if unknown.
@@ -535,7 +535,7 @@ class Alerter:
             detail = dict(source_detail or {}, channel=channel)
             if external is not None:
                 detail["external"] = external
-            ex = traps.excerpt(text, b)
+            ex = traps.excerpt(text, b) if excerpt else None
             if ex:
                 detail["excerpt"] = ex[:200]
             ev = self.event("egress:" + channel, src_ip, 0, b["username"], now=now, source_detail=detail)

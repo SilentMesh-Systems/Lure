@@ -95,7 +95,45 @@ def ask_notify(ask, out):
     return {}
 
 
-def init(out_dir="baits", listener=None, profile=None, out=print, ask=None, notify_path=None):
+def first_look(manifest, out=print, ask=None, roots=None, home=None, settings=None, ports=True):
+    """Onboarding: run the exposure check once, show what an intruder would find here and where baits work
+    best, and offer to guard the real secrets found and to add the agent hook. Nothing changes without a yes."""
+    from . import check, guard
+    out("")
+    out("Looking at this machine the way an intruder would (local only, nothing is sent)...")
+    report = check.run(roots, manifest=manifest, ports=ports, home=home)
+    c = report["counts"]
+    out(f"  {report['files_checked']} files checked: {c['high']} high, {c['medium']} medium finding(s).")
+    for f in [f for f in report["findings"] if f["severity"] == "high"][:5]:
+        out(f"  [HIGH] {f['kind']}: {f['where']}")
+    if c["high"] > 5:
+        out(f"  ...and {c['high'] - 5} more. `{cmd('check')}` lists them all with a fix for each.")
+    if report["plant_baits_near"]:
+        out("  Baits work best where the real secrets are. Plant one or two in:")
+        for d in report["plant_baits_near"]:
+            out(f"    {d}")
+    check.save_baseline(check.baseline_path(manifest), report)
+    if (c["high"] or c["medium"]) and ask:
+        yes = ask("Guard the real secrets found, so Lure alerts if one is ever sent out? "
+                  "(only a fingerprint is kept) [Y/n]: ").strip().lower() in ("", "y", "yes")
+        if yes:
+            added, already = guard.add(manifest, guard.from_check(roots, manifest=manifest))
+            out(f"  guarding {len(added)} secret(s). Still change them: a guard tells you one left, it does not stop it.")
+    elif c["high"] or c["medium"]:
+        out(f"  To be told if one of these is ever sent out: {cmd('guard add')} --manifest {manifest}")
+    claude = os.path.isdir(os.path.join(home or os.path.expanduser("~"), ".claude"))
+    if claude and ask:
+        if ask("Claude Code is installed. Add Lure's agent hook (pauses agents after an agent alert, blocks sending "
+               "your guarded secrets)? [y/N]: ").strip().lower() in ("y", "yes"):
+            from .agenthook import install_claude_code
+            path, _ = install_claude_code(manifest, settings=settings)
+            out(f"  added to {path} (backup next to it). It applies to new Claude Code sessions.")
+    elif claude:
+        out(f"  Using Claude Code? {cmd('hook install claude-code')} --manifest {manifest}")
+    return report
+
+
+def init(out_dir="baits", listener=None, profile=None, out=print, ask=None, notify_path=None, look=False):
     manifest = os.path.join(out_dir, "manifest.json")
     if os.path.exists(manifest):
         out(f"{manifest} already exists. Use `{cmd('rotate')}` for fresh baits, or `{cmd('init --out other-folder')}`.")
@@ -123,6 +161,11 @@ def init(out_dir="baits", listener=None, profile=None, out=print, ask=None, noti
         from .notify import save_config
         path = save_config(ask_notify(ask, out), notify_path)
         out(f"  saved to {path} (outside the bait folder, on purpose)")
+    if look:
+        try:
+            first_look(manifest, out, ask)
+        except Exception as e:          # onboarding extras must never stop a working install
+            out(f"  (the exposure check could not run: {e}; try `{cmd('check')}` later)")
     out("")
     out("Next:")
     if host.startswith("127."):

@@ -23,6 +23,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
 
     ini = sub.add_parser("init", help="first install on this machine: write baits pointing here and say what to do next")
+    ini.add_argument("--no-check", action="store_true", help="skip the exposure check of this machine after writing baits")
     ini.add_argument("--out", default="baits")
     ini.add_argument("--listener", help="use this address instead of this machine's own")
     ini.add_argument("--profile", help="home, it, office, plant, bank, hospital, or a JSON profile file (asked if not given)")
@@ -204,7 +205,7 @@ def main():
     if a.cmd == "init":
         from .init import init
         ask = input if sys.stdin.isatty() and not a.yes else None
-        if init(a.out, a.listener, a.profile, ask=ask) is None:
+        if init(a.out, a.listener, a.profile, ask=ask, look=not a.no_check) is None:
             raise SystemExit(1)
         return
     if a.cmd == "generate":

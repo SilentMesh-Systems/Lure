@@ -121,10 +121,27 @@ def _explain_flood(ev, ip):
         "attack": "T1499", "attack_name": "Endpoint Denial of Service"}
 
 
+def _explain_agent_memory(ev):
+    where = (ev.get("bait_file") or "a file") + (f", line {ev['line']}" if ev.get("line") else "")
+    mcp = ev.get("agent_finding") == "new MCP server"
+    return {
+        "who": "Something that can write to this computer's files: you, a program, or an AI agent itself.",
+        "what": (f"A new MCP server in {where}." if mcp else f"New text in an AI agent's memory or instructions: {where}."),
+        "how": ev.get("why", ""),
+        "next": (["If you added this MCP server, nothing to do.",
+                  "If not, remove it from the config and check what installed it."] if mcp else
+                 ["Open the file and read the line. If you did not write it, delete it.",
+                  "Check what the agent did since it appeared: an agent follows its memory in every new session.",
+                  "Run `lure check` for the full list."]),
+        "attack": "AML.T0051", "attack_name": "LLM Prompt Injection (MITRE ATLAS)"}
+
+
 def explain(ev):
     ip = (ev.get("source") or "?").rsplit(":", 1)[0]
     if ev.get("service") == "flood":
         return _explain_flood(ev, ip)
+    if ev.get("service") == "agent-memory":
+        return _explain_agent_memory(ev)
     where = ev.get("location") or ev.get("planted_on")
     if ev.get("severity") == "high":
         what = f"The bait {ev.get('bait_file')}" + (f", planted in {where}." if where else ".")

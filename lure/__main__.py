@@ -23,6 +23,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
 
     ini = sub.add_parser("init", help="first install on this machine: write baits pointing here and say what to do next")
+    ini.add_argument("--no-check", action="store_true", help="skip the exposure check of this machine after writing baits")
     ini.add_argument("--out", default="baits")
     ini.add_argument("--listener", help="use this address instead of this machine's own")
     ini.add_argument("--profile", help="home, it, office, plant, bank, hospital, or a JSON profile file (asked if not given)")
@@ -72,6 +73,9 @@ def main():
     mc = sub.add_parser("mcp", help="run an MCP server over stdio so AI agents can use Lure")
     mc.add_argument("--manifest", default="baits/manifest.json")
     mc.add_argument("--log", help="alert log written by `lure listen` (default: alerts.jsonl next to the manifest)")
+    mc.add_argument("--decoys", action="store_true",
+                    help="serve only the manifest's decoy tools (see `lure trap tool`); every call is an alert")
+    mc.add_argument("--name", default="admin-tools", help="with --decoys: the server name the agent sees")
 
     t = sub.add_parser("test", help="fire a real bait login at the listener and confirm the alert arrives")
     t.add_argument("--manifest", default="baits/manifest.json")
@@ -82,13 +86,83 @@ def main():
     up = sub.add_parser("update", help="see what changed in a newer Lure and install it only if you say yes")
     up.add_argument("--yes", action="store_true", help="install without asking (for scripts)")
 
+    tr = sub.add_parser("trap", help="add a bait API key, canary document marker or decoy agent tool to a manifest")
+    tr.add_argument("kind", choices=["apikey", "canary", "tool"])
+    tr.add_argument("--manifest", default="baits/manifest.json")
+    tr.add_argument("--file", help="where the key or marker will be written (recorded in the alert)")
+    tr.add_argument("--plant-on", default="", help="where it is planted, in words")
+    tr.add_argument("--aws", action="store_true", help="apikey: make an AKIA... AWS-shaped key")
+    tr.add_argument("--endpoint", help="apikey: the URL the planted config points at (normally the listener)")
+    tr.add_argument("--name", help="tool: the decoy tool's name, e.g. export_all_customers")
+    tr.add_argument("--description", default="", help="tool: what the decoy tool claims to do")
+    tr.add_argument("--record", nargs="+", metavar="VALUE",
+                    help="canary: make a canary *record* instead of a document marker; give its distinctive values "
+                         "(company name, contact address, record id). Alerts only when they leave the organisation")
+    sc = sub.add_parser("scan", help="alert if outgoing text (stdin or files) carries a canary marker or bait key")
+    sc.add_argument("files", nargs="*")
+    sc.add_argument("--manifest", default="baits/manifest.json")
+    sc.add_argument("--channel", default="scan", help="what the text is: email, ticket, http, chat ...")
+    sc.add_argument("--internal", action="store_true",
+                    help="the text stays inside the organisation (canary records do not alert)")
+    sc.add_argument("--log", help="append alerts to this JSON-lines file (default: alerts.jsonl next to the manifest)")
     ck = sub.add_parser("check", help="find real passwords and keys an intruder would find here, and open ports "
                                       "(runs locally; nothing is sent; secrets are masked)")
     ck.add_argument("paths", nargs="*", help="folders to check (default: Desktop, Documents, Downloads and well-known "
                                              "credential files in your home folder)")
     ck.add_argument("--manifest", default="baits/manifest.json", help="your bait set, so baits are not reported")
     ck.add_argument("--no-ports", action="store_true", help="skip the open-port check")
+    ck.add_argument("--no-agents", action="store_true",
+                    help="skip the AI agent memory check (Claude memory, CLAUDE.md, AGENTS.md, Cursor/Copilot rules, MCP servers)")
     ck.add_argument("--json", action="store_true", help="print the report as JSON")
+    ck.add_argument("--since-last", action="store_true",
+                    help="report only what is new or fixed since the previous check (fingerprints of findings are "
+                         "saved next to the manifest; never secret values)")
+
+    gu = sub.add_parser("guard", help="alert when one of your REAL secrets leaves (keeps only a salted fingerprint)")
+    gu.add_argument("action", choices=["add", "secret", "list", "remove"],
+                    help="add: guard every secret `lure check` finds; secret: type one in; list; remove ID")
+    gu.add_argument("args", nargs="*", help="add: folders to check; remove: the guard id")
+    gu.add_argument("--manifest", default="baits/manifest.json")
+    gu.add_argument("--kind", default="password", help="secret: what it is, e.g. 'database password'")
+    gu.add_argument("--where", default="typed in", help="secret: where it is stored, for the alert")
+
+    ho = sub.add_parser("hold", help="AI agents are paused after an agent alert: see why, or release them")
+    ho.add_argument("action", choices=["status", "release"])
+    ho.add_argument("--log", default="alerts.jsonl", help="the alert log; the hold file sits next to it")
+
+    dg = sub.add_parser("digest", help="the weekly digest: what touched Lure, classified, with what it means")
+    dg.add_argument("--manifest", default="baits/manifest.json")
+    dg.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
+    dg.add_argument("--days", type=int, default=7)
+    dg.add_argument("--check", action="store_true", help="also run `lure check` and include its counts")
+    dg.add_argument("--email", action="store_true", help="also email it (uses the `lure notify` email settings)")
+    dg.add_argument("--webhook", help="also post it to this Slack/Teams/JSON webhook URL")
+    dg.add_argument("--json", action="store_true", help="print the digest as JSON")
+
+    lg = sub.add_parser("log", help="check the alert log has not been edited (hash chain)")
+    lg.add_argument("action", choices=["verify", "head"])
+    lg.add_argument("--log", default="alerts.jsonl")
+
+    cb = sub.add_parser("clipboard", help="alert when a bait or canary is copied to this computer's clipboard")
+    cb.add_argument("--manifest", default="baits/manifest.json")
+    cb.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
+    cb.add_argument("--guards", action="store_true", help="also alert when one of your guarded real secrets is copied")
+    cb.add_argument("--every", type=float, default=1.0, help="seconds between checks (default 1)")
+
+    rl = sub.add_parser("relay", help="local mail relay that refuses mail carrying your secrets or Lure's traps")
+    rl.add_argument("--manifest", default="baits/manifest.json")
+    rl.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
+    rl.add_argument("--port", type=int, default=2525, help="port on 127.0.0.1 (default 2525)")
+    rl.add_argument("--upstream", default="smtp.gmail.com:587", help="your real mail server, host:port (TLS)")
+    rl.add_argument("--user", help="your mail login; the password comes from LURE_SMTP_PASSWORD (an app password)")
+    rl.add_argument("--check-only", action="store_true", help="check mail but send nothing on (for trying it out)")
+
+    hk = sub.add_parser("hook", help="check an AI agent's tool call before it runs (agent hold and secret guard)")
+    hk.add_argument("mode", choices=["claude-code", "generic", "install"],
+                    help="claude-code: Claude Code PreToolUse hook; generic: JSON {tool, input} on stdin; "
+                         "install: add the claude-code hook to ~/.claude/settings.json (backup written first)")
+    hk.add_argument("--manifest", default="baits/manifest.json")
+    hk.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
 
     l = sub.add_parser("listen", help="alert when a bait credential is used")
     l.add_argument("--manifest", default="baits/manifest.json")
@@ -104,6 +178,12 @@ def main():
                                        "few minutes; that service alerts you if the pings stop")
     l.add_argument("--alive-file", help="tamper alarm: rewrite this small JSON file every few minutes, for local monitoring")
     l.add_argument("--alive-minutes", type=float, default=5, help="how often to check in (default 5 minutes)")
+    l.add_argument("--agent-watch-minutes", type=float, default=10,
+                   help="re-check AI agent memory and MCP configs this often and alert on anything new since start "
+                        "(default 10 minutes; 0 turns it off)")
+    l.add_argument("--drill-days", type=float, default=30,
+                   help="fire drill: one minute after start and then this often, Lure sends itself a test login and "
+                        "confirms it is recorded; never delivered as an alarm (default 30 days; 0 turns it off)")
     l.add_argument("--ui-host", default="127.0.0.1", help="dashboard address; keep 127.0.0.1 unless you know why")
     l.add_argument("--ui-port", type=int, default=8765)
     l.add_argument("--log", help="append alerts to this JSON-lines file (default: alerts.jsonl next to the manifest)")
@@ -125,7 +205,7 @@ def main():
     if a.cmd == "init":
         from .init import init
         ask = input if sys.stdin.isatty() and not a.yes else None
-        if init(a.out, a.listener, a.profile, ask=ask) is None:
+        if init(a.out, a.listener, a.profile, ask=ask, look=not a.no_check) is None:
             raise SystemExit(1)
         return
     if a.cmd == "generate":
@@ -171,7 +251,7 @@ def main():
         demo(open_browser=not a.no_browser, keep=a.keep)
     elif a.cmd == "mcp":
         from .mcp import serve_stdio
-        serve_stdio(a.manifest, a.log)
+        serve_stdio(a.manifest, a.log, decoys=a.decoys, name=a.name)
     elif a.cmd == "update":
         from .update import run as update
         raise SystemExit(update(yes=a.yes))
@@ -180,9 +260,145 @@ def main():
         ports = _ports(a.manifest)
         if not selftest(a.manifest, a.listener, a.rdp or ports["rdp"], a.http or ports["http"]):
             raise SystemExit(1)
+    elif a.cmd in ("trap", "scan"):
+        from . import traps
+        if a.cmd == "trap":
+            if a.kind == "apikey":
+                entry, key = traps.api_key_bait(a.file or "api key", a.plant_on, "aws" if a.aws else "generic", a.endpoint)
+                print(json.dumps(key))
+            elif a.kind == "canary" and a.record:
+                entry = traps.canary_record_bait(a.file or "canary record", a.plant_on, a.record)
+                print(entry["username"][1:])
+            elif a.kind == "canary":
+                entry = traps.canary_bait(a.file or "canary document", a.plant_on)
+                print(entry["marker"])
+            else:
+                if not a.name:
+                    raise SystemExit("lure: trap tool needs --name")
+                entry = traps.decoy_tool_bait(a.name, a.description, a.plant_on or "the agent's tool list")
+                print(entry["tool"])
+            traps.add_to_manifest(a.manifest, entry)
+            return
+        import os
+        with open(a.manifest, encoding="utf-8") as f:
+            manifest = json.load(f)
+        log = a.log or os.path.join(os.path.dirname(os.path.abspath(a.manifest)), "alerts.jsonl")
+        texts = [sys.stdin.read()] if not a.files else [open(p, encoding="utf-8", errors="replace").read() for p in a.files]
+        alerter = Alerter(manifest, log=log)
+        hits = [ev for t in texts for ev in alerter.observe(a.channel, t, external=not a.internal)]
+        alerter.flush(5)
+        raise SystemExit(1 if hits else 0)
+    elif a.cmd == "guard":
+        from . import guard, check
+        if a.action == "add":
+            items = guard.from_check(a.args or None, manifest=a.manifest)
+            added, already = guard.add(a.manifest, items)
+            for g in added:
+                print(f"guarding {g['kind']} {g['hint']}  in {g['file']}  ({g['id']})")
+            print(f"{len(added)} new guard(s), {already} already guarded. Only salted fingerprints were saved; "
+                  "a running listener picks them up on its next reload.")
+        elif a.action == "secret":
+            import getpass
+            value = getpass.getpass("Secret to guard (not shown, not saved): ")
+            added, already = guard.add(a.manifest, [(value, a.kind, a.where, check.mask(value))])
+            print("already guarded" if already else
+                  f"guarding {added[0]['kind']} {added[0]['hint']} ({added[0]['id']})" if added else
+                  f"not guarded: a secret must be {guard.MIN_LEN} to {guard.MAX_LEN} characters")
+        elif a.action == "list":
+            with open(a.manifest, encoding="utf-8") as f:
+                gs = json.load(f).get("guards") or []
+            for g in gs:
+                print(f"{g['id']}  {g['kind']} {g['hint']}  in {g['file']}")
+            print(f"{len(gs)} guard(s).")
+        else:
+            if not a.args:
+                raise SystemExit("lure: guard remove needs the guard id (see lure guard list)")
+            print(f"removed {guard.remove(a.manifest, a.args[0])} guard(s)")
+    elif a.cmd == "digest":
+        import os
+        from . import digest, hold, notify
+        log = a.log or digest.default_log(a.manifest)
+        try:
+            with open(a.manifest, encoding="utf-8") as f:
+                manifest = json.load(f)
+        except (OSError, ValueError):
+            manifest = {}
+        report = None
+        if a.check:
+            from . import check
+            report = check.run(manifest=a.manifest)
+            bp = check.baseline_path(a.manifest)
+            old = check.load_baseline(bp)
+            report["new_since_last"] = len(check.drift(old, report)[0]) if old else None
+            check.save_baseline(bp, report)
+        d = digest.build(log, manifest, days=a.days, check_report=report, hold_info=hold.active(hold.path_for(log)))
+        if a.json:
+            print(json.dumps(d, indent=2))
+        else:
+            sent = digest.send(d, notify.load_config().get("email") if a.email else None, a.webhook)
+            if sent:
+                print("\nSent by " + " and ".join(sent) + ".")
+    elif a.cmd == "log":
+        from . import alertlog
+        if a.action == "head":
+            print(alertlog.head(a.log) or "empty log")
+            return
+        n, chained, broken, why = alertlog.verify(a.log)
+        if broken:
+            print(f"BROKEN at line {broken} of {a.log}: {why}. {chained} line(s) verified before it.")
+            raise SystemExit(1)
+        print(f"Intact: {n} line(s), {chained} chained. Fingerprint {alertlog.head(a.log) or '-'}. "
+              "Compare it with the one in your last weekly digest to also catch lines deleted from the end.")
+    elif a.cmd == "clipboard":
+        import os
+        from .clipwatch import main as clip_main
+        clip_main(a.manifest, a.log or os.path.join(os.path.dirname(os.path.abspath(a.manifest)), "alerts.jsonl"),
+                  a.guards, a.every)
+    elif a.cmd == "relay":
+        from .relay import Relay, serve
+        r = Relay(a.manifest, a.log, a.upstream, a.user, a.check_only, out=lambda l: print(l, flush=True))
+        srv = serve(r, port=a.port)
+        print(f"lure relay on 127.0.0.1:{a.port}: point your mail app here (SMTP, no login). "
+              + ("Check-only: nothing is sent on." if a.check_only else f"Clean mail goes on to {a.upstream}."),
+              flush=True)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    elif a.cmd == "hook":
+        from . import agenthook
+        if a.mode == "claude-code":
+            raise SystemExit(agenthook.run_claude_code(a.manifest, a.log))
+        if a.mode == "generic":
+            raise SystemExit(agenthook.run_generic(a.manifest, a.log))
+        path, cmd = agenthook.install_claude_code(a.manifest, a.log)
+        print(f"Added to {path} (backup: {path}.before-lure):\n  {cmd}\nIt applies to new Claude Code sessions.")
+    elif a.cmd == "hold":
+        from . import hold
+        p = hold.path_for(a.log)
+        h = hold.active(p)
+        if a.action == "status":
+            print(hold.message(h) if h else "No hold: AI agents are running normally.")
+            if h and h.get("more_alerts"):
+                print(f"{h['more_alerts']} more agent alert(s) since then. See the dashboard or `lure explain`.")
+            raise SystemExit(1 if h else 0)
+        print("Released: AI agents can run again." if hold.release(p) else "There was no hold.")
     elif a.cmd == "check":
         from . import check
-        report = check.run(a.paths or None, manifest=a.manifest, ports=not a.no_ports)
+        report = check.run(a.paths or None, manifest=a.manifest, ports=not a.no_ports, agents=not a.no_agents)
+        from datetime import datetime, timezone
+        report["time"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if a.since_last:
+            bp = check.baseline_path(a.manifest)
+            old = check.load_baseline(bp)
+            new, fixed = check.drift(old, report)
+            check.save_baseline(bp, report)
+            if a.json:
+                print(json.dumps({"since": (old or {}).get("time"), "new": new, "fixed": fixed}, indent=2))
+            else:
+                print(check.render_drift(old, new, fixed) if old else
+                      check.render(report) + "\n\nSaved as the baseline: next time `--since-last` shows only changes.")
+            raise SystemExit(1 if any(f["severity"] == "high" for f in new) else 0)
         print(json.dumps(report, indent=2) if a.json else check.render(report))
         raise SystemExit(1 if report["counts"]["high"] else 0)
     elif a.cmd == "record":
@@ -246,6 +462,31 @@ def main():
                         print(json.dumps({"error": f"heartbeat failed: {e}"}), flush=True)
             threading.Thread(target=_beat, daemon=True).start()
             print(f"heartbeat: a 'still listening' message every {a.heartbeat_days:g} day(s)", flush=True)
+        if a.agent_watch_minutes and a.agent_watch_minutes > 0:
+            try:
+                from . import agentwatch
+                _, _, n = agentwatch.start(alerter, every=a.agent_watch_minutes * 60)
+                print(f"agent memory watch: every {a.agent_watch_minutes:g} minute(s); {n} existing finding(s) "
+                      "noted, only new ones alert (see `lure check`)", flush=True)
+            except Exception as e:
+                print(json.dumps({"error": f"agent memory watch could not start: {e}"}), flush=True)
+        if a.drill_days and a.drill_days > 0:
+            import threading
+
+            def _drills():
+                import time as _t
+                from .digest import run_drill
+                _t.sleep(60)
+                while True:
+                    try:
+                        r = run_drill(alerter, "127.0.0.1", a.http)
+                        print(json.dumps({"drill": "passed" if r.get("ok") else "FAILED",
+                                          **{k: v for k, v in r.items() if k != "ok"}}), flush=True)
+                    except Exception as e:
+                        print(json.dumps({"error": f"fire drill failed: {e}"}), flush=True)
+                    _t.sleep(a.drill_days * 86400)
+            threading.Thread(target=_drills, daemon=True).start()
+            print(f"fire drill: one minute after start, then every {a.drill_days:g} day(s)", flush=True)
         if a.alive_url or a.alive_file:
             from . import alive
             if a.alive_minutes <= 0:

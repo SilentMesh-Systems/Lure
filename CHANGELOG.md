@@ -1,13 +1,50 @@
 # Changelog
 
-## Unreleased
+## 0.1.0b5 (3 Dec 2026)
+Lure now guards your real secrets and the AI agents on your machine, and tells you every week that it is
+working. Everything is local; nothing new is sent to SilentMesh.
 
-New
+Find and guard real secrets
 - `lure check`: finds the real credentials an intruder would find on this machine (keys, tokens, passwords in
   config and `.env` files, browser password exports, saved RDP logins) and the ports it opens to the network,
   each with evidence and a fix, and suggests where baits work best. Local only; secret values are masked.
+- `lure check --since-last`: only what is new or fixed since the previous check.
+- `lure guard`: remembers each real secret as a salted fingerprint (never the value) and raises a high alert
+  when one is sent out. `lure guard add` guards everything `lure check` finds.
+- `lure init` now looks at the machine first: what an intruder would find, where baits work best, and offers
+  to guard the secrets and add the agent hook. Nothing changes without a yes; `--no-check` skips it.
+
+Traps for AI agents
+- Bait API keys (`lure trap apikey`), canary documents and canary records (a CRM row, a ticket, an invoice
+  that exist only as traps; `lure trap canary`), and decoy tools no legitimate task calls (`lure trap tool`,
+  served to agents by `lure mcp --decoys`).
+- `lure hook`: checks an agent's tool call before it runs. `lure hook install claude-code` adds it to Claude
+  Code; `lure hook generic` and `lure.agenthook.check()` work with any agent or framework.
+- Agent hold: when an alert shows an agent was turned (a decoy tool called, or a secret, canary or bait key
+  sent out by an agent), agents are paused until a person runs `lure hold release`.
+- `lure check` also reads what AI coding agents remember and obey (Claude memory, CLAUDE.md, AGENTS.md,
+  Cursor and Copilot rules, MCP server lists) for hidden characters, instruction overrides, send-out
+  instructions and stored secrets; `lure listen` re-checks every 10 minutes and alerts on anything new.
+
+More places a leak is seen
+- `lure scan`: checks outgoing text (a file or stdin) for secrets and traps, for scripts and mail flows.
+- `lure relay`: a local mail relay (127.0.0.1 only) that refuses mail carrying a guarded secret or a trap,
+  attachments included, and passes everything else to your mail server.
+- `lure clipboard`: alerts when a bait or canary is copied on this computer (your own secrets with `--guards`).
+
+Knowing it works
+- `lure digest`: every touch classified (scanner, password guessing, bait used, agent turned, real secret
+  left...) with its ATT&CK technique and what it means; background noise is called noise. The weekly
+  "still listening" message now carries it, with `--email` and `--webhook` for on demand.
+- Fire drill: `lure listen` sends itself a one-time test login a minute after start and every 30 days
+  (`--drill-days`); it is recorded as a drill, never as an alarm, and the digest says it passed.
+- Alert log hash chain: each line carries a hash of the one before; `lure log verify` finds an edited or
+  removed line, and the weekly digest carries the log's fingerprint as an outside anchor.
+- Releases attach SHA256SUMS and publish PEP 740 provenance attestations to PyPI.
 
 Fixes
+- `lure check`: a `#` inside a password is part of it; masked hints print as plain ASCII (`abcd...xy`).
+- `lure update` understands development builds (`.dev`), so they still see releases.
 - `lure rotate`: a new QR or bookmark token could equal a retired one; tokens are now always unique, and
   generation never fails after many rotations.
 - MCP tools describe their side effects, results and errors, every parameter is described, and each tool

@@ -44,12 +44,25 @@ def _how(ev):
         return f"Someone looked up the server name written in {f}, as if to connect to it."
     if s == "aws":
         return f"Someone called AWS with the access key stored in {f}."
+    if s == "tool":
+        return (f"An AI agent or script called the decoy tool {u[5:]}. Nothing legitimate needs it, so whatever "
+                "is driving the agent (often instructions hidden in a document, email or web page) turned it.")
+    if s.startswith("egress:") and ev.get("bait_kind") == "guard":
+        return (f"Your real {ev.get('planted_on', 'secret')[10:] or 'secret'} ({ev.get('guard_hint')}) stored in {f} "
+                f"was sent out through {s[7:]}. Change it now, then find out what sent it.")
+    if s.startswith("egress:"):
+        what = ("data from the canary record" if ev.get("canary_record") else
+                "the canary marker" if (u or "").startswith("^") else
+                "the bait API key" if ev.get("bait_kind") == "apikey" else f"the bait login {u}")
+        return f"Text containing {what} from {f} was sent out through {s[7:]}."
+    if ev.get("bait_kind") == "apikey":
+        return f"Someone presented the API key stored in {f} to the listener."
     if s == "rdp":
         return f"Someone opened {f} and tried Remote Desktop as {u}."
     if s == "openvpn":
         return f"Someone used the VPN profile {f} to connect."
     if u and u.startswith("~"):
-        return f"Someone opened the link in {f} (a QR scan or a bookmark click)."
+        return f"Someone opened the link in {f} (a document link, bookmark or QR code)."
     return f"Someone read {f}, copied the login {u} and tried it."
 
 
@@ -85,6 +98,10 @@ def attack(ev):
         return ("T1133", "External Remote Services")
     if s == "aws":
         return ("T1078.004", "Valid Accounts: Cloud Accounts")
+    if s == "tool":
+        return ("AML.T0053", "AI Agent Tool Invocation (MITRE ATLAS)")
+    if s.startswith("egress:"):
+        return ("T1048", "Exfiltration Over Alternative Protocol")
     if s.startswith("log:"):
         return ("T1078", "Valid Accounts")
     if f.endswith(".csv") or f == "bookmarks.html":
@@ -104,10 +121,27 @@ def _explain_flood(ev, ip):
         "attack": "T1499", "attack_name": "Endpoint Denial of Service"}
 
 
+def _explain_agent_memory(ev):
+    where = (ev.get("bait_file") or "a file") + (f", line {ev['line']}" if ev.get("line") else "")
+    mcp = ev.get("agent_finding") == "new MCP server"
+    return {
+        "who": "Something that can write to this computer's files: you, a program, or an AI agent itself.",
+        "what": (f"A new MCP server in {where}." if mcp else f"New text in an AI agent's memory or instructions: {where}."),
+        "how": ev.get("why", ""),
+        "next": (["If you added this MCP server, nothing to do.",
+                  "If not, remove it from the config and check what installed it."] if mcp else
+                 ["Open the file and read the line. If you did not write it, delete it.",
+                  "Check what the agent did since it appeared: an agent follows its memory in every new session.",
+                  "Run `lure check` for the full list."]),
+        "attack": "AML.T0051", "attack_name": "LLM Prompt Injection (MITRE ATLAS)"}
+
+
 def explain(ev):
     ip = (ev.get("source") or "?").rsplit(":", 1)[0]
     if ev.get("service") == "flood":
         return _explain_flood(ev, ip)
+    if ev.get("service") == "agent-memory":
+        return _explain_agent_memory(ev)
     where = ev.get("location") or ev.get("planted_on")
     if ev.get("severity") == "high":
         what = f"The bait {ev.get('bait_file')}" + (f", planted in {where}." if where else ".")

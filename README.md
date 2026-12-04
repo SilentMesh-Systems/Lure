@@ -8,6 +8,8 @@
 ![python 3.9+](https://img.shields.io/badge/python-3.9%2B-5FE07F)
 ![dependencies: none](https://img.shields.io/badge/dependencies-none-5FE07F)
 ![MCP server](https://img.shields.io/badge/MCP-server-5FE07F)
+[![PyPI](https://img.shields.io/pypi/v/silentmesh-lure?color=5FE07F)](https://pypi.org/project/silentmesh-lure/)
+[![Lure MCP server rated on Glama](https://glama.ai/mcp/servers/SilentMesh-Systems/Lure/badges/score.svg)](https://glama.ai/mcp/servers/SilentMesh-Systems/Lure)
 [![Lure — listed on Serverdex](https://serverdex.io/brand/badge.svg)](https://serverdex.io/server/io-github-silentmesh-systems-lure?utm_source=badge)
 
 **See it catch someone in under a minute, on your own machine:**

@@ -7,12 +7,13 @@ name = "silentmesh-lure"
 version = "0.1.0b5"
 description = "Credential lures for everyone: planted credentials that give the attacker away. Alert on use, not on open."
 readme = "README.md"
-license = {text = "Apache-2.0"}
+license = {text = "MIT OR Apache-2.0"}
 requires-python = ">=3.9"
 authors = [{name = "SilentMesh Systems Private Limited"}]
 
 keywords = ["deception", "honeytoken", "canary", "security", "blue-team", "mcp", "incident-response"]
 classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: Apache Software License",
+               "License :: OSI Approved :: MIT License",
                "Topic :: Security", "Environment :: Console", "Intended Audience :: System Administrators"]
 
 [project.urls]

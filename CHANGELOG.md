@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Licence: Lure is now dual-licensed under MIT or Apache-2.0, at your option (`LICENSE-MIT`,
+  `LICENSE-APACHE`). Releases up to and including 0.1.0b5 remain Apache-2.0 only.
+
 ## 0.1.0b5 (3 Dec 2026)
 Lure now guards your real secrets and the AI agents on your machine, and tells you every week that it is
 working. Everything is local; nothing new is sent to SilentMesh.

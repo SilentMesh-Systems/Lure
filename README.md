@@ -8,6 +8,7 @@
 ![python 3.9+](https://img.shields.io/badge/python-3.9%2B-5FE07F)
 ![dependencies: none](https://img.shields.io/badge/dependencies-none-5FE07F)
 ![MCP server](https://img.shields.io/badge/MCP-server-5FE07F)
+[![Lure — listed on Serverdex](https://serverdex.io/brand/badge.svg)](https://serverdex.io/server/io-github-silentmesh-systems-lure?utm_source=badge)
 
 **See it catch someone in under a minute, on your own machine:**
 

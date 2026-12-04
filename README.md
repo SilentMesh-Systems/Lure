@@ -4,7 +4,7 @@
 # SilentMesh Lure (beta)
 
 [![tests](https://github.com/SilentMesh-Systems/Lure/actions/workflows/test.yml/badge.svg)](https://github.com/SilentMesh-Systems/Lure/actions/workflows/test.yml)
-[![licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-5FE07F)](LICENSE)
+[![licence: MIT or Apache-2.0](https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-5FE07F)](#licence)
 ![python 3.9+](https://img.shields.io/badge/python-3.9%2B-5FE07F)
 ![dependencies: none](https://img.shields.io/badge/dependencies-none-5FE07F)
 ![MCP server](https://img.shields.io/badge/MCP-server-5FE07F)
@@ -31,7 +31,7 @@ Attackers often get in with a stolen VPN or jump-host login, then look for more 
 - **No agent, nothing on the control network.** Bait files go on IT-side machines: engineering workstations, jump hosts, vendor shares.
 - **Alerts on use, not on open.** Opening, copying, backing up or antivirus-scanning a bait file does nothing. Only a login attempt with a bait credential fires an alert.
 - **Your alerts go only to you.** The listener sends alerts to your own webhook, syslog, email or terminal. Alert contents, IP addresses and bait details are never sent to us. Lure does send anonymous usage statistics (see [Usage statistics](#usage-statistics)); turn them off with `LURE_NO_TELEMETRY=1`.
-- **Tested on Linux (x86-64 and ARM, including Raspberry Pi) and Windows,** Python 3.9 and newer, standard library only. macOS is not yet supported. Apache-2.0.
+- **Tested on Linux (x86-64 and ARM, including Raspberry Pi) and Windows,** Python 3.9 and newer, standard library only. macOS is not yet supported. MIT or Apache-2.0, your choice.
 
 **New in 0.1.0b5:** Lure now [guards your real secrets](#guard-your-real-secrets-lure-guard) and [the AI agents on your machine](#traps-for-ai-agents), sends a [weekly digest](#still-listening) of everything that touched it, and tests itself every month with a [fire drill](#still-listening). Upgrade with `lure update`. Details in the [changelog](CHANGELOG.md).
 
@@ -391,4 +391,12 @@ Contributions are welcome, especially new profiles. See CONTRIBUTING.md and CODE
 
 ## Licence
 
-Apache License 2.0. See LICENSE.
+Lure is dual-licensed: use it under either of
+
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+- the MIT licence ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option. Releases up to and including 0.1.0b5 were published under Apache-2.0 only.
+
+Unless you say otherwise, any contribution you submit for inclusion in Lure is dual-licensed as above, with no
+additional terms or conditions.

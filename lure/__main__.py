@@ -364,27 +364,57 @@ def main():
                 untimed += 1
             elif t.timestamp() >= cutoff:
                 events.append(e)
+        chosen, left_out, high_left_out = ai.select(events)
         if a.json:
-            print(json.dumps([ai.redact(e) for e in events[-ai.MAX_EVENTS:]], indent=2))
+            print(json.dumps([ai.redact(e, r) for e, r in zip(chosen, ai.refs(chosen))], indent=2))
             return
         if untimed:
             print(f"({untimed} alert(s) in {log} have no readable time and are left out.)")
         if not events:
             print(f"No {'' if a.all else 'open '}alerts in the last {a.hours:g} hours in {log}.")
             return
-        print(f"{len(events)} {'' if a.all else 'open '}alert(s) in the last {a.hours:g} hours. Lure's verdicts:")
-        for e in events[-ai.MAX_EVENTS:]:
+        tests = sum(1 for e in events if ai.is_test(e))
+        print(f"{len(events) - tests} {'' if a.all else 'open '}alert(s)"
+              + (f", plus {tests} test event(s)" if tests else "") + f" in the last {a.hours:g} hours. Lure's verdicts:")
+        if left_out:
+            print(f"  ({left_out} older alert(s) not shown, {high_left_out} of them high.)")
+        actions = []
+        for e, ref in zip(chosen, ai.refs(chosen)):
             r = explain_event(e)
-            print(f"  [{e.get('id', '?')}] {e.get('time', '?')}  {e.get('severity', '?').upper():6} {r['what']}")
+            tag = " DRILL" if e.get("drill") else " DEMO" if e.get("demo") else ""
+            print(ai.safe(f"  [{ref}] {e.get('time', '?')}  {e.get('severity', '?').upper():6}{tag} "
+                          f"from {ai.host(e)}: {r['what']}"))
+            if e.get("bait_kind") == "guard":
+                actions.append("Change this real secret now at its provider, then find what sent it: " + r["what"])
+            elif e.get("service") in ("agent-memory", "tool") and r.get("next"):
+                actions.append(f"[{ref}] {r['next'][0]}")
+        by_host = {}
+        for e in chosen:
+            if ai.bait_used(e) and e.get("bait_file"):
+                by_host.setdefault(ai.host(e), set()).add(e["bait_file"])
+        for h, baits in by_host.items():
+            if len(baits) >= 2 and h != "local file change":
+                actions.insert(0, f"Device {h} touched {len(baits)} different baits: likely one intruder moving "
+                                  "between them. Cut it off the network (leave it powered on), then find it in "
+                                  "your router's device list.")
+        if actions:
+            print("\nLure's actions:")
+            for x in dict.fromkeys(actions):
+                print(ai.safe("  - " + x))
+        if tests == len(events):
+            print("\nOnly Lure's own demo or fire drill: nothing to do except mark them handled.")
+            return
         try:
             if ai.provider() is None:
                 print("\nAI triage is off. Turn it on with LURE_AI=ollama (local model) or LURE_AI=anthropic.")
                 return
-            backend, text = ai.triage(events)
+            backend, text = ai.triage(chosen, left_out=left_out, high_left_out=high_left_out)
         except ai.AIError as err:
             raise SystemExit(f"\nlure triage: {err}")
-        print(f"\nAI read ({backend}; advisory, the verdicts above come from Lure's rules):\n")
-        print(text)
+        print(f"\nAI read ({backend}; advisory, the verdicts and actions above come from Lure's rules):\n")
+        print(ai.safe(text))
+        for w in ai.checks(chosen, text):
+            print(ai.safe(f"\n(Lure: {w}.)"))
     elif a.cmd == "log":
         from . import alertlog
         if a.action == "head":

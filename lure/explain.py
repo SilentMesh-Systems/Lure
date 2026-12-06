@@ -138,6 +138,10 @@ def _explain_agent_memory(ev):
 
 def explain(ev):
     ip = (ev.get("source") or "?").rsplit(":", 1)[0]
+    if ev.get("drill"):
+        return {"who": "Lure itself (scheduled fire drill).", "what": "Fire drill: Lure's own test login was recorded.",
+                "how": ev.get("why") or "Lure checked that a bait login reaches the listener and is recorded.",
+                "next": ["Nothing. The drill passed."], "attack": "-", "attack_name": "none (Lure testing itself)"}
     if ev.get("service") == "flood":
         return _explain_flood(ev, ip)
     if ev.get("service") == "agent-memory":

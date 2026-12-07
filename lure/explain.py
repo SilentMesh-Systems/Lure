@@ -73,6 +73,16 @@ def _next(ev, ip):
     if ev.get("severity") != "high":
         return ["If you know a scanner or monitoring tool runs at that address, ignore it.",
                 "If not, find which device has that address and what it was doing."]
+    if ev.get("service") == "tool":
+        return ["Stop the AI agent's current sessions; nothing legitimate calls a decoy tool.",
+                "Find what the agent read just before (documents, web pages, emails, tool results): "
+                "hidden instructions there turned it.",
+                "Check its memory and config files for new instructions (`lure check`).",
+                "Mark it handled when you are done."]
+    if ev.get("bait_kind") == "guard":
+        return ["Change this secret now at its provider, from another device if this one may be compromised.",
+                "Check the provider's usage log for use since the time of this alert.",
+                "Find which program sent it out.", "Mark it handled when you are done."]
     steps = []
     if loop:
         steps.append("If you just ran `lure test`, this is expected and safe to mark handled.")
@@ -147,7 +157,13 @@ def explain(ev):
     if ev.get("service") == "agent-memory":
         return _explain_agent_memory(ev)
     where = ev.get("location") or ev.get("planted_on")
-    if ev.get("severity") == "high":
+    if ev.get("bait_kind") == "guard":
+        kind = (ev.get("planted_on") or "")[len("your real "):] or "secret"
+        what = (f"Your REAL {kind} (not a bait), kept in {ev.get('bait_file') or 'a file on this machine'}, "
+                f"was sent out through {(ev.get('service') or '')[7:] or 'the network'}.")
+    elif ev.get("severity") == "high" and ev.get("service") == "tool":
+        what = f"An AI agent or script called the decoy tool {(ev.get('username') or '')[5:]} (from {ev.get('bait_file')})."
+    elif ev.get("severity") == "high":
         what = f"The bait {ev.get('bait_file')}" + (f", planted in {where}." if where else ".")
     else:
         what = "No bait was used; only the listener was touched."

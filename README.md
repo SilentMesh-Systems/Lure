@@ -344,6 +344,23 @@ Alerts from the same source address are joined into a path on the dashboard, old
 
 The same source, service and username alert once per 10 minutes; repeats in that window are still recorded in the timeline (with an attempt number) but do not notify you again. Alerts that carry no bait share a budget of 20 per 10 minutes so a scan cannot flood your pager. **A bait login is never dropped by that budget:** a burst of junk logins raises its own "flood" alert instead of hiding a real one.
 
+## AI triage (optional): `lure triage`
+
+When several alerts fire, `lure triage` asks a language model what they add up to: one intruder moving from bait to bait, a scanner, or your own test, and what to check first. It prints Lure's own rule-based verdict for every alert first, then the model's read, labelled as advisory. The model never decides what is an alert or how severe it is.
+
+It is off until you choose a model:
+
+```bash
+LURE_AI=ollama lure triage                     # a model on this machine (Ollama): nothing leaves
+pip install "silentmesh-lure[ai]"              # once, for Claude
+LURE_AI=anthropic lure triage --hours 48       # Claude Opus 5.5 via the Anthropic API
+LURE_AI=anthropic LURE_AI_MODEL=claude-fable-5-2 lure triage   # Anthropic's most capable model
+```
+
+For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`; Lure never stores the key. `LURE_AI_MODEL` picks the model and `LURE_AI_URL` points at a remote Ollama.
+
+`lure triage --json` prints exactly what would be sent, and sends nothing. Only listed alert fields are sent (time, severity, service, source address, bait file and where it was planted, the bait login, Lure's explanation), each cut to 300 characters. For an alert about one of your real secrets (`lure guard`), only the fact that a real secret left is sent: not which one, where it is kept, or its hint. Alert text can contain words an attacker chose, so the model gets it as quoted data, is told never to follow instructions in it, and has no tools.
+
 ## Alert integrity
 
 An alert is only useful if it survives. Lure keeps its record of alerts hard to lose and easy to check:
@@ -357,7 +374,7 @@ An alert is only useful if it survives. Lure keeps its record of alerts hard to 
 
 ## Data handling
 
-Lure runs entirely on your own machines. The listener records the connecting IP and port, the service, the time and the username it was offered. It sends that only to the sinks you configure. Passwords sent to the listener are never read or stored. `lure check` and `lure guard` read files on this machine only, keep only masked hints and salted fingerprints, and never send them anywhere. SilentMesh receives only the anonymous [usage statistics](#usage-statistics), never alert contents, addresses, usernames, file names or secrets.
+Lure runs entirely on your own machines. The listener records the connecting IP and port, the service, the time and the username it was offered. It sends that only to the sinks you configure. Passwords sent to the listener are never read or stored. `lure check` and `lure guard` read files on this machine only, keep only masked hints and salted fingerprints, and never send them anywhere. SilentMesh receives only the anonymous [usage statistics](#usage-statistics), never alert contents, addresses, usernames, file names or secrets. If you turn on [AI triage](#ai-triage-optional-lure-triage) with the Anthropic backend, the alert fields it lists go to Anthropic, not to SilentMesh; the Ollama backend keeps them on your network.
 
 ## Use responsibly
 

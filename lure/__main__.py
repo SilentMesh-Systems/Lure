@@ -139,6 +139,14 @@ def main():
     dg.add_argument("--webhook", help="also post it to this Slack/Teams/JSON webhook URL")
     dg.add_argument("--json", action="store_true", help="print the digest as JSON")
 
+    ai = sub.add_parser("triage", help="an AI read of recent alerts: what they add up to and what to check first "
+                                         "(optional; set LURE_AI=ollama or LURE_AI=anthropic)")
+    ai.add_argument("--manifest", default="baits/manifest.json")
+    ai.add_argument("--log", help="alert log (default: alerts.jsonl next to the manifest)")
+    ai.add_argument("--hours", type=float, default=24, help="look back this many hours (default 24)")
+    ai.add_argument("--all", action="store_true", help="include alerts already marked handled")
+    ai.add_argument("--json", action="store_true", help="print exactly what would be sent to the model, then stop")
+
     lg = sub.add_parser("log", help="check the alert log has not been edited (hash chain)")
     lg.add_argument("action", choices=["verify", "head"])
     lg.add_argument("--log", default="alerts.jsonl")
@@ -338,6 +346,75 @@ def main():
             sent = digest.send(d, notify.load_config().get("email") if a.email else None, a.webhook)
             if sent:
                 print("\nSent by " + " and ".join(sent) + ".")
+    elif a.cmd == "triage":
+        import time
+        from . import ai, alertlog, digest
+        log = a.log or digest.default_log(a.manifest)
+        cutoff = time.time() - a.hours * 3600
+        from .explain import explain as explain_event
+
+        if hasattr(sys.stdout, "reconfigure"):  # model text has dashes and quotes; a cp1252 pipe must not crash
+            sys.stdout.reconfigure(errors="replace")
+        events, untimed = [], 0
+        for e in alertlog.read(log):
+            if not (a.all or not e.get("acknowledged")):
+                continue
+            t = digest._parse_time(e.get("time"))
+            if t is None:
+                untimed += 1
+            elif t.timestamp() >= cutoff:
+                events.append(e)
+        chosen, left_out, high_left_out = ai.select(events)
+        if a.json:
+            print(json.dumps([ai.redact(e, r) for e, r in zip(chosen, ai.refs(chosen))], indent=2))
+            return
+        if untimed:
+            print(f"({untimed} alert(s) in {log} have no readable time and are left out.)")
+        if not events:
+            print(f"No {'' if a.all else 'open '}alerts in the last {a.hours:g} hours in {log}.")
+            return
+        tests = sum(1 for e in events if ai.is_test(e))
+        print(f"{len(events) - tests} {'' if a.all else 'open '}alert(s)"
+              + (f", plus {tests} test event(s)" if tests else "") + f" in the last {a.hours:g} hours. Lure's verdicts:")
+        if left_out:
+            print(f"  ({left_out} older alert(s) not shown, {high_left_out} of them high.)")
+        actions = []
+        for e, ref in zip(chosen, ai.refs(chosen)):
+            r = explain_event(e)
+            tag = " DRILL" if e.get("drill") else " DEMO" if e.get("demo") else ""
+            print(ai.safe(f"  [{ref}] {e.get('time', '?')}  {e.get('severity', '?').upper():6}{tag} "
+                          f"from {ai.host(e)}: {r['what']}"))
+            if e.get("bait_kind") == "guard":
+                actions.append("Change this real secret now at its provider, then find what sent it: " + r["what"])
+            elif e.get("service") in ("agent-memory", "tool") and r.get("next"):
+                actions.append(f"[{ref}] {r['next'][0]}")
+        by_host = {}
+        for e in chosen:
+            if ai.bait_used(e) and e.get("bait_file"):
+                by_host.setdefault(ai.host(e), set()).add(e["bait_file"])
+        for h, baits in by_host.items():
+            if len(baits) >= 2 and h != "local file change":
+                actions.insert(0, f"Device {h} touched {len(baits)} different baits: likely one intruder moving "
+                                  "between them. Cut it off the network (leave it powered on), then find it in "
+                                  "your router's device list.")
+        if actions:
+            print("\nLure's actions:")
+            for x in dict.fromkeys(actions):
+                print(ai.safe("  - " + x))
+        if tests == len(events):
+            print("\nOnly Lure's own demo or fire drill: nothing to do except mark them handled.")
+            return
+        try:
+            if ai.provider() is None:
+                print("\nAI triage is off. Turn it on with LURE_AI=ollama (local model) or LURE_AI=anthropic.")
+                return
+            backend, text = ai.triage(chosen, left_out=left_out, high_left_out=high_left_out)
+        except ai.AIError as err:
+            raise SystemExit(f"\nlure triage: {err}")
+        print(f"\nAI read ({backend}; advisory, the verdicts and actions above come from Lure's rules):\n")
+        print(ai.safe(text))
+        for w in ai.checks(chosen, text):
+            print(ai.safe(f"\n(Lure: {w}.)"))
     elif a.cmd == "log":
         from . import alertlog
         if a.action == "head":

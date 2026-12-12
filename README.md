@@ -13,6 +13,7 @@
 [![Lure — listed on Serverdex](https://serverdex.io/brand/badge.svg)](https://serverdex.io/server/io-github-silentmesh-systems-lure?utm_source=badge)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/silentmesh-systems/lure)
 <a href="https://origintech.live/products/lure" target="_blank"><img src="https://origintech.live/badge.svg" alt="Lure — featured on Origin Tech" width="200" height="44"></a>
+[![Lure MCP server on mcprush](https://mcprush.com/badge/lure-mcp/compact.svg)](https://mcprush.com/to/lure-mcp?ref=badge)
 
 **See it catch someone in under a minute, on your own machine:**
 

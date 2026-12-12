@@ -12,6 +12,7 @@
 [![Lure MCP server rated on Glama](https://glama.ai/mcp/servers/SilentMesh-Systems/Lure/badges/score.svg)](https://glama.ai/mcp/servers/SilentMesh-Systems/Lure)
 [![Lure — listed on Serverdex](https://serverdex.io/brand/badge.svg)](https://serverdex.io/server/io-github-silentmesh-systems-lure?utm_source=badge)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/silentmesh-systems/lure)
+<a href="https://origintech.live/products/lure" target="_blank"><img src="https://origintech.live/badge.svg" alt="Lure — featured on Origin Tech" width="200" height="44"></a>
 
 **See it catch someone in under a minute, on your own machine:**
 

@@ -356,7 +356,7 @@ It is off until you choose a model:
 LURE_AI=ollama lure triage                     # a model on this machine (Ollama): nothing leaves
 pip install "silentmesh-lure[ai]"              # once, for Claude
 LURE_AI=anthropic lure triage --hours 48       # Claude Opus 5.5 via the Anthropic API
-LURE_AI=anthropic LURE_AI_MODEL=claude-fable-5-2 lure triage   # Anthropic's most capable model
+LURE_AI=anthropic LURE_AI_MODEL=claude-fable-5-1 lure triage   # Anthropic's most capable model
 ```
 
 For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`; Lure never stores the key. `LURE_AI_MODEL` picks the model and `LURE_AI_URL` points at a remote Ollama.

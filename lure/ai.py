@@ -11,7 +11,7 @@ Two backends, picked with LURE_AI:
   leaves this machine; a remote Ollama URL is plain HTTP. Default model qwen2.5:7b (`ollama pull qwen2.5:7b`);
   a 14B-class model or the Anthropic backend reasons noticeably better.
 - `anthropic`: Claude through the Anthropic API, Claude Opus 5.5 at high effort by default
-  (LURE_AI_MODEL=claude-fable-5-2 for Anthropic's most capable model). Server-side fallbacks are on where the model
+  (LURE_AI_MODEL=claude-fable-5-1 for Anthropic's most capable model). Server-side fallbacks are on where the model
   supports them, so a security-topic refusal is retried on another model. Needs `pip install
   "silentmesh-lure[ai]"` and either `ant auth login` or ANTHROPIC_API_KEY. Lure never stores the key.
 
@@ -43,7 +43,7 @@ MAX_HIGH = 30
 MAX_FIELD = 300
 TIMEOUT = 300
 # Server-side refusal fallbacks exist only on these models; effort is not accepted by older models.
-FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1", "claude-sonnet-5-5"}
+FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-fable-5-1"}
 NO_EFFORT = ("claude-haiku-4-5", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-sonnet-4-2025", "claude-opus-4-0",
              "claude-opus-4-1", "claude-opus-4-2025", "claude-3")
 

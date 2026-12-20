@@ -195,8 +195,8 @@ class AnthropicCall(unittest.TestCase):
     def test_model_override(self):
         client = self.fake()
         with mock.patch("anthropic.Anthropic", return_value=client):
-            backend, _ = ai.triage([RDP], env={"LURE_AI": "anthropic", "LURE_AI_MODEL": "claude-fable-5-2"})
-        self.assertEqual(client.beta.messages.create.call_args.kwargs["model"], "claude-fable-5-2")
+            backend, _ = ai.triage([RDP], env={"LURE_AI": "anthropic", "LURE_AI_MODEL": "claude-fable-5-1"})
+        self.assertEqual(client.beta.messages.create.call_args.kwargs["model"], "claude-fable-5-1")
 
     def test_models_without_fallbacks_or_effort(self):
         client = self.fake()

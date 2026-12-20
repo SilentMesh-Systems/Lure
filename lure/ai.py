@@ -47,7 +47,7 @@ FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "clau
 NO_EFFORT = ("claude-haiku-4-5", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-sonnet-4-2025", "claude-opus-4-0",
              "claude-opus-4-1", "claude-opus-4-2025", "claude-3")
 
-_FIELDS = ("time", "severity", "service", "bait_file", "bait_kind", "location", "planted_on", "username", "demo",
+_FIELDS = ("time", "severity", "service", "bait_file", "bait_kind", "location", "planted_on", "username", "demo", "test",
            "retired", "acknowledged", "repeat", "agent_finding", "line", "why", "suppressed", "canary_record", "drill")
 
 SYSTEM = """You are a security analyst helping the person who runs a small network read alerts from Lure, a \
@@ -62,7 +62,8 @@ found, name the file and line, and say in your own words what they try to make t
 sign of compromise.
 
 Rules:
-- Only call an alert a demo or drill when `demo: true` or `drill: true` appears. Otherwise say nothing about tests. \
+- Only call an alert a demo or drill when `demo: true` or `drill: true` appears, and the person's own test when \
+`test: true` appears (they marked it themselves; do not treat it as an intrusion). Otherwise say nothing about tests. \
 A source of this computer alone never means a test. A missing field is unknown, not false. Quote only values in the JSON.
 - If one source host touched two or more baits, part 1 says this is very likely one intruder moving through the \
 network now, and it is urgent. Then: cut that device off the network but leave it powered on; find it in the \
@@ -118,7 +119,8 @@ def host(ev):
 
 
 def is_test(ev):
-    return bool(ev.get("demo") or ev.get("drill"))
+    """Lure's own demo or drill, or an alert the person marked as their own test (`lure log mark-test`)."""
+    return bool(ev.get("demo") or ev.get("drill") or ev.get("test"))
 
 
 def bait_used(ev):
@@ -193,7 +195,8 @@ def facts(events, rf):
             lines.append(f"ESCALATE: {h} touched {len(set(baits))} different baits")
     lines.append(f"bait used in any alert: {'yes' if any(bait_used(e) for e in events) else 'no'}")
     lines.append(f"any demo: {'yes' if any(e.get('demo') for e in events) else 'no'}; "
-                 f"any drill: {'yes' if any(e.get('drill') for e in events) else 'no'}")
+                 f"any drill: {'yes' if any(e.get('drill') for e in events) else 'no'}; "
+                 f"any marked as the person's own test: {'yes' if any(e.get('test') for e in events) else 'no'}")
     if any(e.get("service") == "flood" for e in events):
         lines.append("flood alert: its source is only the last address seen in the burst")
     mem = [r for e, r in zip(events, rf) if e.get("service") == "agent-memory"]
@@ -234,6 +237,8 @@ def checks(events, text):
     if re.search(r"\b(drill|demo)\b", low) and not any(is_test(e) for e in events):
         out.append("the AI text mentions a drill or demo that is not in the data; trust the verdicts above")
     for e in events:
+        if is_test(e):
+            continue  # Lure gives no step for a test, so the AI need not name it
         name = (e.get("bait_file") if e.get("service") == "agent-memory" else
                 (e.get("username") or "")[5:] if e.get("service") == "tool" else None)
         if name and name.lower() not in low:

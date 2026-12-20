@@ -363,6 +363,16 @@ For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`; Lure never
 
 `lure triage --json` prints exactly what would be sent, and sends nothing. Only listed alert fields are sent (time, severity, service, source address, bait file and where it was planted, the bait login, Lure's explanation), each cut to 300 characters. For an alert about one of your real secrets (`lure guard`), only the fact that a real secret left is sent: not which one, where it is kept, or its hint. Alert text can contain words an attacker chose, so the model gets it as quoted data, is told never to follow instructions in it, and has no tools.
 
+**Your own tests.** Alerts you caused yourself (a test run against your own listener, a demo you gave) look like an intruder to Lure, because a local intruder also comes from this computer. Mark them, and triage, the AI read and the digest treat them as tests:
+
+```
+lure log mark-test --source 127.0.0.1 --hours 24 --log baits/alerts.jsonl    # shows what would change
+lure log mark-test --source 127.0.0.1 --hours 24 --log baits/alerts.jsonl --note "agent tests" --yes
+lure log unmark-test 1796209498979187 --log baits/alerts.jsonl --yes          # undo one, by id
+```
+
+Nothing is filtered until you mark it. The alerts stay in the log, the mark is an appended line that `lure log verify` still checks, and an alert about one of your real secrets is only ever marked by its id.
+
 ## Alert integrity
 
 An alert is only useful if it survives. Lure keeps its record of alerts hard to lose and easy to check:

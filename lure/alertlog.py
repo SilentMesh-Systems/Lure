@@ -6,6 +6,7 @@ erased lines another process had just appended). Now:
 
 - every alert line gets an id from the clock, unique across processes and restarts;
 - acknowledging appends a small record {"type": "ack", "ids": [...]} instead of rewriting anything;
+- marking alerts as your own test appends {"type": "mark", "ids": [...], "as": "test"} ("as": "none" undoes it);
 - readers apply those records, and skip lines they cannot parse.
 
 Lines are written with one write() call in append mode, so concurrent writers do not interleave within a line.
@@ -160,9 +161,19 @@ def append_ack(path, ids, by="lure"):
     _append(path, {"type": "ack", "ids": sorted(set(ids)), "time": int(time.time()), "by": by})
 
 
+def append_mark(path, ids, label="test", by="lure", note=""):
+    """Mark alerts as the person's own test ("test") or clear that mark ("none"). The alerts stay in the log."""
+    if label not in ("test", "none"):
+        raise ValueError("label must be 'test' or 'none'")
+    rec = {"type": "mark", "ids": sorted(set(ids)), "as": label, "time": int(time.time()), "by": by}
+    if note:
+        rec["note"] = str(note)[:200]
+    _append(path, rec)
+
+
 def parse_lines(lines):
-    """Alerts (with acknowledgements applied) and the lines that could not be read."""
-    alerts, acked, bad = [], set(), []
+    """Alerts (with acknowledgements and test marks applied) and the lines that could not be read."""
+    alerts, acked, bad, marks = [], set(), [], {}
     for line in lines:
         if not line.strip():
             continue
@@ -175,11 +186,21 @@ def parse_lines(lines):
             bad.append(line)
         elif rec.get("type") == "ack":
             acked.update(i for i in rec.get("ids", []) if isinstance(i, int))
+        elif rec.get("type") == "mark":
+            for i in rec.get("ids", []):
+                if isinstance(i, int):
+                    marks[i] = rec  # the latest mark for an id wins
         else:
             alerts.append(rec)
     for a in alerts:
         if a.get("id") in acked:
             a["acknowledged"] = True
+        m = marks.get(a.get("id"))
+        if m and m.get("as") == "test":
+            a["test"] = True
+            a["marked_by"] = m.get("by", "lure")
+            if m.get("note"):
+                a["mark_note"] = m["note"]
     return alerts, acked, bad
 
 

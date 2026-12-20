@@ -147,8 +147,17 @@ def main():
     ai.add_argument("--all", action="store_true", help="include alerts already marked handled")
     ai.add_argument("--json", action="store_true", help="print exactly what would be sent to the model, then stop")
 
-    lg = sub.add_parser("log", help="check the alert log has not been edited (hash chain)")
-    lg.add_argument("action", choices=["verify", "head"])
+    lg = sub.add_parser("log", help="check the alert log has not been edited (hash chain), or mark your own tests")
+    lg.add_argument("action", choices=["verify", "head", "mark-test", "unmark-test"],
+                    help="mark-test: label alerts you caused yourself (a test run, a demo you gave) so triage, "
+                         "the digest and the AI read treat them as tests; unmark-test undoes it. The alerts stay "
+                         "in the log; the mark is an appended, hash-chained line")
+    lg.add_argument("ids", nargs="*", type=int, help="alert ids, as shown in brackets by lure triage")
+    lg.add_argument("--source", help="mark-test: every alert from this address (a real-secret alert is never "
+                                     "included this way; name it by id)")
+    lg.add_argument("--hours", type=float, help="with --source: only alerts in the last N hours")
+    lg.add_argument("--note", default="", help="why, kept with the mark (for example 'agent test suite')")
+    lg.add_argument("--yes", action="store_true", help="write the mark (without it, only show what would change)")
     lg.add_argument("--log", default="alerts.jsonl")
 
     cb = sub.add_parser("clipboard", help="alert when a bait or canary is copied to this computer's clipboard")
@@ -381,12 +390,12 @@ def main():
         actions = []
         for e, ref in zip(chosen, ai.refs(chosen)):
             r = explain_event(e)
-            tag = " DRILL" if e.get("drill") else " DEMO" if e.get("demo") else ""
+            tag = " DRILL" if e.get("drill") else " DEMO" if e.get("demo") else " TEST" if e.get("test") else ""
             print(ai.safe(f"  [{ref}] {e.get('time', '?')}  {e.get('severity', '?').upper():6}{tag} "
                           f"from {ai.host(e)}: {r['what']}"))
             if e.get("bait_kind") == "guard":
                 actions.append("Change this real secret now at its provider, then find what sent it: " + r["what"])
-            elif e.get("service") in ("agent-memory", "tool") and r.get("next"):
+            elif e.get("service") in ("agent-memory", "tool") and r.get("next") and not ai.is_test(e):
                 actions.append(f"[{ref}] {r['next'][0]}")
         by_host = {}
         for e in chosen:
@@ -420,6 +429,8 @@ def main():
         if a.action == "head":
             print(alertlog.head(a.log) or "empty log")
             return
+        if a.action in ("mark-test", "unmark-test"):
+            raise SystemExit(_mark_tests(a))
         n, chained, broken, why = alertlog.verify(a.log)
         if broken:
             print(f"BROKEN at line {broken} of {a.log}: {why}. {chained} line(s) verified before it.")
@@ -593,6 +604,58 @@ def main():
             print(f"dns: answering *.{zone} on udp {a.dns_port}", flush=True)
         asyncio.run(run(alerter, a.rdp, a.http, a.openvpn, vpn_ports, dns_zone=zone, dns_port=a.dns_port))
 
+
+
+def _mark_tests(a):
+    """lure log mark-test / unmark-test. Shows what would change unless --yes."""
+    import time
+    from . import ai, alertlog, digest
+    alerts = alertlog.read(a.log)
+    if not alerts:
+        print(f"No alerts in {a.log}.")
+        return 1
+    want = a.action == "mark-test"
+    by_id = {e.get("id"): e for e in alerts if isinstance(e.get("id"), int)}
+    chosen, skipped = [], []
+    missing = [i for i in a.ids if i not in by_id]
+    chosen += [by_id[i] for i in a.ids if i in by_id]
+    if a.source:
+        cutoff = time.time() - a.hours * 3600 if a.hours else None
+        for e in alerts:
+            if ai.host(e) != a.source or e in chosen or not isinstance(e.get("id"), int):
+                continue
+            if want and (e.get("demo") or e.get("drill")):
+                continue  # already a test by Lure's own flag
+            t = digest._parse_time(e.get("time"))
+            if cutoff and (t is None or t.timestamp() < cutoff):
+                continue
+            if want and e.get("bait_kind") == "guard":
+                skipped.append(e)  # a real secret leaving is never waved off by address
+                continue
+            chosen.append(e)
+    if not a.ids and not a.source:
+        print("Name alert ids (as lure triage shows them) or --source ADDRESS.")
+        return 2
+    for i in missing:
+        print(f"  no alert with id {i} in {a.log}")
+    chosen = [e for e in chosen if bool(e.get("test")) != want]
+    for e in skipped:
+        print(f"  [{e['id']}] left out: a real secret left. Mark it by id if you are sure it was you.")
+    if not chosen:
+        print("Nothing to change.")
+        return 0
+    verb = "Marking as your own test" if want else "Removing the test mark from"
+    print(f"{verb} ({len(chosen)}):")
+    for e in chosen:
+        print(ai.safe(f"  [{e['id']}] {e.get('time', '?')}  {str(e.get('severity', '?')).upper():6} "
+                      f"{e.get('service', '?')} from {ai.host(e)}"))
+    if not a.yes:
+        print("Nothing written. Run again with --yes to write the mark.")
+        return 0
+    alertlog.append_mark(a.log, [e["id"] for e in chosen], "test" if want else "none", by="cli", note=a.note)
+    print(f"Written to {a.log}. Triage, the digest and the AI read now treat "
+          + ("these as your own tests." if want else "these as real alerts again."))
+    return 0
 
 if __name__ == "__main__":
     main()

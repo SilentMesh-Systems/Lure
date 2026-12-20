@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- `lure log mark-test`: label alerts you caused yourself (a test run, a demo you gave) as your own test. Triage,
+  the AI read and the weekly digest then treat them like drills: no "one intruder moving" escalation and no agent
+  step for them. Name alerts by id, or `--source ADDRESS` (optionally `--hours N`). It shows what would change and
+  writes only with `--yes`; `lure log unmark-test` undoes it. The alerts stay in the log; the mark is an appended,
+  hash-chained line. Lure never trusts an address on its own: a local intruder also comes from 127.0.0.1, so
+  nothing is filtered until you mark it, and an alert about one of your real secrets is never marked by address.
 
 ## 0.1.0b6 (20 Dec 2026)
 Lure can now explain what a burst of alerts adds up to, using an AI model you choose (or none), and Lure is

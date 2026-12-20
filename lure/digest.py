@@ -88,7 +88,7 @@ def classify(events):
     out = []
     for ev in events:
         s = ev.get("service") or ""
-        if ev.get("demo") or ev.get("drill") or ev.get("acknowledged_by") == "setup-test":
+        if ev.get("demo") or ev.get("drill") or ev.get("test") or ev.get("acknowledged_by") == "setup-test":
             cat = "test"
         elif s == "flood":
             cat = "alert flood"

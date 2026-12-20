@@ -16,6 +16,10 @@ classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :
                "License :: OSI Approved :: MIT License",
                "Topic :: Security", "Environment :: Console", "Intended Audience :: System Administrators"]
 
+[project.optional-dependencies]
+# Only for `lure triage` with LURE_AI=anthropic. Lure itself has no dependencies; the local Ollama backend needs none.
+ai = ["anthropic>=2"]
+
 [project.urls]
 Homepage = "https://www.silentmesh.me/lure/"
 Source = "https://github.com/SilentMesh-Systems/Lure"

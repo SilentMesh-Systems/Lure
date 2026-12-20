@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- `lure triage` (optional AI triage): a language model reads recent alerts and says what they add up to and
+  what to check first, next to Lure's rule-based verdicts, which it never changes. Off by default. Backends:
+  a local model through Ollama (`LURE_AI=ollama`, nothing leaves) or Claude (`LURE_AI=anthropic`, needs
+  `pip install "silentmesh-lure[ai]"`; default Claude Opus 5.5, `LURE_AI_MODEL` to change). Only allowlisted alert
+  fields are sent, real-secret details from `lure guard` never are, and `--json` shows exactly what would be sent.
 - Licence: Lure is now dual-licensed under MIT or Apache-2.0, at your option (`LICENSE-MIT`,
   `LICENSE-APACHE`). Releases up to and including 0.1.0b5 remain Apache-2.0 only.
 

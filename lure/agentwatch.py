@@ -46,19 +46,43 @@ def alert(alerter, f, now=None):
     return ev
 
 
+def check_canaries(alerter, last):
+    """Re-read every memory canary in the alerter's manifest. Alerts once when a canary that was intact is changed,
+    removed, or its file deleted. last: {marker: state} from the previous pass (updated in place). A canary seen
+    for the first time is only recorded: one already broken when the listener starts is not alerted."""
+    from . import traps
+    out = []
+    for b in traps.memory_canaries(alerter.manifest.get("baits", [])):
+        state = traps.memory_canary_state(b)
+        prev = last.get(b["marker"])
+        last[b["marker"]] = state
+        if prev == "ok" and state != "ok":
+            ev = alerter.memory_tampered(b, by="file", how=state)
+            if ev:
+                out.append(ev)
+    return out
+
+
 def start(alerter, roots=None, every=600, home=None, stop=None, sleep=time.sleep):
-    """Background thread: baseline now, then alert on new agent-memory findings every `every` seconds."""
+    """Background thread: baseline now, then alert on new agent-memory findings and broken memory canaries
+    every `every` seconds."""
     if roots is None:
         h = os.path.normcase(os.path.abspath(home or os.path.expanduser("~")))
         roots = [r for r in check.default_roots() if os.path.normcase(os.path.abspath(r)) != h]
     stop = stop or threading.Event()
     seen = scan(roots, home)
+    canaries = {}
+    check_canaries(alerter, canaries)
 
     def loop():
         while not stop.is_set():
             sleep(every)
             if stop.is_set():
                 break
+            try:
+                check_canaries(alerter, canaries)
+            except Exception as e:
+                alerter.out(json.dumps({"error": f"memory canary check failed: {e}"}))
             try:
                 now = scan(roots, home)
             except Exception as e:          # a watcher must never take the listener down

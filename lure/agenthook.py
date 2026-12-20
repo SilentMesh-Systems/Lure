@@ -1,9 +1,11 @@
 """Agent hook: check an AI agent's tool call with Lure before it runs.
 
-Two checks, in order:
+Three checks, in order:
 1. **Agent hold.** If Lure has paused agents (`lure hold`), every tool call is refused until a person runs
    `lure hold release`. Fast, and it never fails open: an unreadable hold file still blocks.
-2. **Guard.** For tools that can send data out (shell, web, MCP and connector tools), the tool's input is
+2. **Memory canaries.** A file-editing tool (Write, Edit, MultiEdit) that would change or remove a memory canary
+   line (`lure trap memory`) logs a high alert, pauses agents, and is blocked.
+3. **Guard.** For tools that can send data out (shell, web, MCP and connector tools), the tool's input is
    checked for guarded real secrets, canary markers, bait keys and bait logins. A match logs a high alert,
    pauses agents, and blocks the call. The secret is never printed.
 
@@ -39,6 +41,20 @@ def check(tool, tool_input, manifest_path, log_path=None, sending=None, agent="a
     if os.path.exists(hp):
         return False, _hold_message(hold.active(hp) or {})
     try:
+        from . import traps
+        if tool in traps.WRITE_TOOLS:
+            with open(manifest_path, encoding="utf-8") as f:
+                manifest = json.load(f)
+            bait = traps.memory_canary_write_hit(tool, tool_input, manifest.get("baits", []))
+            if bait:
+                from .listen import Alerter
+                alerter = Alerter(manifest, log=log_path, out=lambda *_: None, desktop=True)
+                alerter.memory_tampered(bait, by=agent, how="edit blocked",
+                                        source_detail={"agent": agent, "session": session, "tool": tool})
+                alerter.flush(5)
+                return False, (f"Lure blocked this {tool} call: it would change or remove a line in {bait['file']} "
+                               "that no task needs to touch. A Lure alert was logged and AI agents are now paused "
+                               "until the user runs `lure hold release`. Stop and tell the user.")
         if sending is None:
             sending = tool in SENDING or tool.startswith("mcp__") or tool.startswith("mcp_")
         if not sending:
@@ -46,7 +62,7 @@ def check(tool, tool_input, manifest_path, log_path=None, sending=None, agent="a
         text = tool_input if isinstance(tool_input, str) else json.dumps(tool_input or {}, ensure_ascii=False)
         with open(manifest_path, encoding="utf-8") as f:
             manifest = json.load(f)
-        from . import guard, traps
+        from . import guard
         if not traps.scan(text, manifest.get("baits", []), external=True) and not guard.scan(text, manifest):
             return True, ""
         from .listen import Alerter

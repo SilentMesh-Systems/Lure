@@ -25,7 +25,8 @@ def qualifies(ev):
     if ev.get("severity") != "high" or ev.get("demo"):
         return False
     s = ev.get("service") or ""
-    return s == "tool" or s.startswith(AGENT_CHANNELS)
+    # memory:file is the watcher seeing a canary line changed: nobody knows yet whether an agent did it
+    return s == "tool" or s.startswith(AGENT_CHANNELS) or (s.startswith("memory:") and s != "memory:file")
 
 
 def active(path):

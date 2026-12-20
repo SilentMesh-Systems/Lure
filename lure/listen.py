@@ -429,6 +429,12 @@ class Alerter:
                     if bait and service == "tool" else
                     "one of your REAL secrets left through " + service[7:] + ": change it now"
                     if bait and bait.get("fp") and service.startswith("egress:") else
+                    "an AI agent tried to edit or delete a memory canary: something is rewriting the agent's memory"
+                    if bait and service.startswith("memory:") and service != "memory:file" else
+                    "a memory canary line was changed or removed outside any watched agent: the memory file was "
+                    "rewritten" if bait and service == "memory:file" else
+                    "a memory canary left through " + service[7:] + ": the agent's memory or instructions were copied out"
+                    if bait and bait.get("memory") and service.startswith("egress:") else
                     "a canary document or bait key left through " + service[7:] + ": someone copied it out"
                     if bait and service.startswith("egress:") else
                     "a bait API key was presented to the listener: someone found it and tried it"
@@ -443,6 +449,8 @@ class Alerter:
             ev["bait_kind"] = bait["service"]
             if bait.get("record"):
                 ev["canary_record"] = True
+            if bait.get("memory"):
+                ev["memory_canary"] = True
         if bait and bait.get("fp"):
             ev["bait_kind"] = "guard"
             ev["guard_hint"] = bait.get("hint")
@@ -560,6 +568,14 @@ class Alerter:
         if arguments is not None:
             detail["arguments"] = json.dumps(arguments, default=str)[:500]
         return self.event("tool", src_ip, 0, "tool:" + name, now=now, source_detail=detail or None)
+
+    def memory_tampered(self, bait, by="file", how=None, now=None, source_detail=None):
+        """Call when a memory canary line is edited or removed. by: the agent that tried it ('claude', 'agent'),
+        or 'file' when the watcher found the line changed and no agent hook saw who did it."""
+        detail = dict(source_detail or {}, file=bait["file"])
+        if how:
+            detail["state"] = how
+        return self.event("memory:" + by, "127.0.0.1", 0, bait["username"], now=now, source_detail=detail)
 
     def _flood_event(self, now, src_ip, src_port):
         """One alert when the low-value budget runs out: a burst like this can be an attempt to hide a real login."""

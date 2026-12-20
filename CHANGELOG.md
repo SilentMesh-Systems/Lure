@@ -7,6 +7,11 @@
   writes only with `--yes`; `lure log unmark-test` undoes it. The alerts stay in the log; the mark is an appended,
   hash-chained line. Lure never trusts an address on its own: a local intruder also comes from 127.0.0.1, so
   nothing is filtered until you mark it, and an alert about one of your real secrets is never marked by address.
+- Memory canaries: `lure trap memory --file CLAUDE.md` plants one stale-looking note in an AI agent's memory
+  or instruction file. It raises a high alert when the line leaves the machine (the memory was copied out), when
+  an agent tries to edit or delete it (the agent hook blocks the edit and pauses agents), or when the line
+  changes while `lure listen` runs (alert only, no pause: you may have edited it yourself). Mapped to MITRE
+  ATLAS AML.T0080.000. Text memory files only; vector stores are not covered yet.
 
 ## 0.1.0b6 (20 Dec 2026)
 Lure can now explain what a burst of alerts adds up to, using an AI model you choose (or none), and Lure is

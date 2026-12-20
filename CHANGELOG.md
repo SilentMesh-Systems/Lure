@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+
+## 0.1.0b6 (20 Dec 2026)
+Lure can now explain what a burst of alerts adds up to, using an AI model you choose (or none), and Lure is
+now available under MIT or Apache-2.0.
+
 - `lure triage` (optional AI triage): a language model reads recent alerts and says what they add up to and
   what to check first, next to Lure's rule-based verdicts, which it never changes. Off by default. Backends:
   a local model through Ollama (`LURE_AI=ollama`, nothing leaves) or Claude (`LURE_AI=anthropic`, needs

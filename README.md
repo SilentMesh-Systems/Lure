@@ -15,11 +15,22 @@
 <a href="https://origintech.live/products/lure" target="_blank"><img src="https://origintech.live/badge.svg" alt="Lure — featured on Origin Tech" width="200" height="44"></a>
 [![Lure MCP server on mcprush](https://mcprush.com/badge/lure-mcp/compact.svg)](https://mcprush.com/to/lure-mcp?ref=badge)
 
-**See it catch someone in under a minute, on your own machine:**
+**See it catch someone in under a minute, on your own machine.** One command, nothing to install or set up:
 
 ```
-pipx install --pip-args=--pre silentmesh-lure && lure demo
+uvx silentmesh-lure demo
 ```
+
+Already installed? `lure demo`. (No uv? `pipx run --pip-args=--pre silentmesh-lure demo`.)
+
+### What `lure demo` does
+
+1. **Plants a fake credential:** a fake AWS access key in a throwaway temp folder, never in your real home or config.
+2. **Plays an attacker:** reads the key (nothing fires: Lure alerts on use, not on open), then uses it with a signed AWS request.
+3. **Shows the alert** exactly as Lure sends it to your phone, email or webhook, with what just happened and why it matters.
+4. **Cleans up** the listener and the folder, even if you press Ctrl+C, and names the next command for real protection.
+
+It runs Lure's real trap, listener and alert code, not a recording. The listener binds to `127.0.0.1` only, the demo makes no network calls (usage statistics are off while it runs), and it takes about 10 seconds. It is standard-library Python only; Windows and Linux are tested in CI (macOS is not in CI yet). `lure demo --ui` also opens the dashboard.
 
 ![Lure demo](assets/demo.gif)
 
@@ -43,7 +54,7 @@ Attackers often get in with a stolen VPN or jump-host login, then look for more 
 Install it with `pipx install --pip-args=--pre silentmesh-lure` (on Kali, Debian and Ubuntu plain `pip install` is refused; get pipx with `sudo apt install pipx`), or run it once with no install via `uvx silentmesh-lure`. From a cloned folder without installing, `python3 -m lure` works the same as `lure`. **On Windows**, type `py -m lure` wherever this page says `python3 -m lure`.
 
 ```
-lure demo          # 1. watch Lure catch a simulated attacker on this machine (the attack never leaves it)
+lure demo          # 1. watch Lure catch a simulated attacker on this machine (nothing leaves it; cleans up after)
 lure init          # 2. write real baits that point at this machine; it prints the next step
 lure listen --ui   # 3. wait for someone to use one; dashboard at http://127.0.0.1:8765
 ```
@@ -255,7 +266,7 @@ Every alert says, in plain words, **who** (this computer, a device on your netwo
 
 ## Usage statistics
 
-Lure sends anonymous usage statistics so we can see which commands people use and fix what breaks. Each event carries only: the command (demo, init, listen, test...), the Lure version, the operating system and Python version, the bait profile name, and for each alert only its severity, its service (rdp, http, openvpn...) and whether it came from the demo. Each install gets a random ID that is not linked to you.
+Lure sends anonymous usage statistics so we can see which commands people use and fix what breaks. Each event carries only: the command (demo, init, listen, test...), the Lure version, the operating system and Python version, the bait profile name, and for each alert only its severity, its service (rdp, http, openvpn...) and whether it came from the demo. Each install gets a random ID that is not linked to you. `lure demo` sends nothing at all.
 
 Never sent: IP addresses, hostnames, usernames, bait file names or contents, alert details, webhook URLs or email addresses. The code is in `lure/telemetry.py`.
 

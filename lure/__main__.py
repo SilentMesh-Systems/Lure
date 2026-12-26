@@ -66,9 +66,11 @@ def main():
     aw.add_argument("--webhook")
     aw.add_argument("--once", action="store_true", help="check once and exit")
 
-    de = sub.add_parser("demo", help="see Lure catch a simulated attacker on this machine in under a minute")
-    de.add_argument("--no-browser", action="store_true", help="do not open the dashboard in a browser")
-    de.add_argument("--keep", action="store_true", help="keep the dashboard running after the demo")
+    de = sub.add_parser("demo", help="see Lure catch a simulated attacker on this machine in under a minute "
+                                     "(no setup; nothing leaves this machine; everything is cleaned up)")
+    de.add_argument("--ui", action="store_true", help="also open the dashboard and keep it up until Ctrl+C")
+    de.add_argument("--keep", action="store_true", help=argparse.SUPPRESS)        # older releases: same as --ui
+    de.add_argument("--no-browser", action="store_true", help=argparse.SUPPRESS)  # with --ui: do not open a browser
 
     mc = sub.add_parser("mcp", help="run an MCP server over stdio so AI agents can use Lure")
     mc.add_argument("--manifest", default="baits/manifest.json")
@@ -216,9 +218,10 @@ def main():
         return
     a = p.parse_args()
     from . import telemetry
-    telemetry.notice()
-    telemetry.send("command", {"command": a.cmd, "profile": getattr(a, "profile", None)},
-                   wait=a.cmd in ("demo", "init", "generate", "rotate", "test", "update", "record"))
+    if a.cmd != "demo":  # the demo makes no network calls and writes nothing outside its temp folder
+        telemetry.notice()
+        telemetry.send("command", {"command": a.cmd, "profile": getattr(a, "profile", None)},
+                       wait=a.cmd in ("init", "generate", "rotate", "test", "update", "record"))
     if a.cmd == "init":
         from .init import init
         ask = input if sys.stdin.isatty() and not a.yes else None
@@ -265,7 +268,8 @@ def main():
             aws.watch(alerter, a.aws_profile, a.region, a.interval, once=a.once)
     elif a.cmd == "demo":
         from .demo import demo
-        demo(open_browser=not a.no_browser, keep=a.keep)
+        ui = a.ui or a.keep
+        demo(open_browser=ui and not a.no_browser, keep=ui)
     elif a.cmd == "mcp":
         from .mcp import serve_stdio
         serve_stdio(a.manifest, a.log, decoys=a.decoys, name=a.name)

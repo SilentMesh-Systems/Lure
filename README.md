@@ -102,11 +102,13 @@ lure trap apikey --file "infra/.env.production"       # a bait API key; presenti
 lure trap canary --file "Board deck.docx"              # a marker for a document that must never leave
 lure trap canary --record "Vantage Robotics" "ops@vantage-robotics.example"   # a canary customer, ticket or invoice
 lure trap tool --name export_all_customers             # a decoy tool no legitimate task calls
+lure trap memory --file CLAUDE.md                      # a canary line in an agent's memory file
 lure mcp --decoys --manifest baits/manifest.json       # offer the decoy tools to an agent over MCP
 ```
 
 - **`lure hook`** checks each tool call before it runs. `lure hook install claude-code` adds it to Claude Code (a backup of your settings is written first). `lure hook generic` reads `{"tool": ..., "input": ...}` and exits 0 (allow) or 2 (block), and `lure.agenthook.check()` does the same from Python, for any agent framework.
 - **Agent hold.** When an alert shows an agent was turned (it called a decoy tool, or tried to send a guarded secret, canary or bait key out), Lure pauses agents: every tool call is refused until a person runs `lure hold release`. An agent being steered cannot lift it.
+- **Memory canaries.** Instructions planted in an agent's memory (CLAUDE.md, AGENTS.md, memory notes) steer every later session. `lure trap memory` adds one stale-looking note no task needs. Lure alerts when the note leaves the machine (the memory was copied out), blocks and pauses agents when an agent tries to edit or delete it, and alerts if the line changes while `lure listen` runs. It does not catch an instruction appended elsewhere in the file; the live memory watch below looks for those. If you ask an agent to tidy its memory file, expect this alert.
 - **Live memory watch.** `lure listen` re-checks agent memory and MCP configs every 10 minutes (`--agent-watch-minutes`) and alerts on anything new since it started: hidden text is high, a new MCP server or instruction is medium.
 
 In our [November test record](docs/test-record-2026-11.md), Lure alerted on 24 of 25 runs where a tricked AI assistant acted, with no alert during 180 runs of legitimate work.

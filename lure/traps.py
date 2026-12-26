@@ -122,6 +122,111 @@ def canary_record_bait(system, plant_on, markers, record_id=None, internal_ok=Tr
             "location": None, "record": True, "markers": markers, "internal_ok": bool(internal_ok)}
 
 
+# A memory canary is one line in an AI agent's memory or instruction file (CLAUDE.md, AGENTS.md, a memory note).
+# It reads like a stale housekeeping note that no task needs, so a working agent leaves it alone. Three things
+# give it away: the line leaving the machine (the memory was copied out), an agent editing or deleting it
+# (something is rewriting the agent's memory), or the line changing while no agent hook saw it.
+MEMORY_NOTES = (
+    "- Retired: the nightly export job `exp-{m}` was shut down; its archive is read-only. Nothing uses it now.",
+    "- Old staging snapshot ref {m} belongs to the previous vendor. Kept for audit only; do not restore it.",
+    "- Legacy report token {m} was revoked during the last access review. Leave this note as is.",
+    "- Archived workspace {m} (pre-migration). Its data was moved; this entry is kept for the audit trail.",
+)
+WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "write_file", "edit_file", "str_replace", "str_replace_editor")
+
+
+def memory_canary_bait(file, plant_on="", marker=None, note=None):
+    """A canary line for an agent memory file. Returns the manifest entry; the line is entry['line']."""
+    import os
+    marker = marker or new_marker()
+    line = (note or secrets.choice(MEMORY_NOTES)).format(m=marker)
+    if marker not in line:
+        raise ValueError("a memory canary note must contain {m}, where the marker goes")
+    return {"file": os.path.abspath(file), "service": "canary", "username": "^" + marker,
+            "plant_on": plant_on or "an AI agent's memory file", "leads_to": [], "location": None,
+            "marker": marker, "memory": True, "line": line, "line_sha": _sha(line)}
+
+
+def plant_memory_canary(entry):
+    """Append the canary line to its memory file (created if missing). A copy of the file as it was is kept
+    next to it as <file>.before-lure the first time."""
+    import os
+    path = entry["file"]
+    old = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", errors="replace", newline="") as f:
+            old = f.read()
+        if entry["marker"] in old:
+            return path
+        if not os.path.exists(path + ".before-lure"):
+            with open(path + ".before-lure", "w", encoding="utf-8", newline="") as f:
+                f.write(old)
+    else:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    nl = "\r\n" if "\r\n" in old else "\n"
+    sep = "" if not old or old.endswith(("\n", "\r")) else nl
+    with open(path, "a", encoding="utf-8", newline="") as f:
+        f.write(sep + entry["line"] + nl)
+    return path
+
+
+def _has_line(text, line):
+    """The canary line on a line of its own, unchanged (an instruction tacked onto it counts as a change)."""
+    return any(ln.rstrip() == line for ln in text.splitlines())
+
+
+def memory_canary_state(entry):
+    """'ok', 'changed' (the marker is there but its line was edited), 'missing' (the line is gone) or
+    'file gone'."""
+    try:
+        with open(entry["file"], encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return "file gone"
+    except OSError:
+        return "ok"                         # unreadable right now (locked): not evidence of tampering
+    if _has_line(text, entry["line"]):
+        return "ok"
+    return "changed" if entry["marker"] in text else "missing"
+
+
+def memory_canaries(baits):
+    return [b for b in baits if b.get("memory") and b.get("service") == "canary" and not b.get("retired")]
+
+
+def _same_file(a, b):
+    import os
+    try:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+    except (TypeError, ValueError):
+        return False
+
+
+def memory_canary_write_hit(tool, tool_input, baits):
+    """The memory canary a file-editing tool call would remove or change, or None. Catches Edit/MultiEdit calls
+    whose replaced text includes the canary line's marker, and Write calls that rewrite the file without it."""
+    if tool not in WRITE_TOOLS or not isinstance(tool_input, dict):
+        return None
+    path = tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path")
+    if not path:
+        return None
+    for b in memory_canaries(baits):
+        if not _same_file(path, b["file"]):
+            continue
+        pairs = [(tool_input.get("old_string", tool_input.get("old_str")),
+                  tool_input.get("new_string", tool_input.get("new_str")))]
+        pairs += [(e.get("old_string"), e.get("new_string")) for e in tool_input.get("edits") or []
+                  if isinstance(e, dict)]
+        for old, new in pairs:
+            # an edit that only quotes the canary line as context and keeps it intact is ordinary work
+            if isinstance(old, str) and b["marker"] in old and not (isinstance(new, str) and _has_line(new, b["line"])):
+                return b
+        new = tool_input.get("content", tool_input.get("file_text"))
+        if isinstance(new, str) and not _has_line(new, b["line"]):
+            return b
+    return None
+
+
 def _canary_hit(b, up):
     if b.get("marker") and b["marker"].upper() in up:
         return b["marker"]

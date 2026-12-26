@@ -50,6 +50,15 @@ def _how(ev):
     if s.startswith("egress:") and ev.get("bait_kind") == "guard":
         return (f"Your real {ev.get('planted_on', 'secret')[10:] or 'secret'} ({ev.get('guard_hint')}) stored in {f} "
                 f"was sent out through {s[7:]}. Change it now, then find out what sent it.")
+    if s == "memory:file":
+        return (f"The memory canary line in {f} was changed or removed. It is a stale note no task needs; if you did "
+                "not edit it, something rewrote the AI agent's memory file.")
+    if s.startswith("memory:"):
+        return (f"An AI agent ({s[7:]}) tried to edit or delete the memory canary line in {f}. No task needs that "
+                "line, so something is rewriting the agent's memory, often instructions planted in it earlier.")
+    if s.startswith("egress:") and ev.get("memory_canary"):
+        return (f"Text containing the memory canary from {f} was sent out through {s[7:]}: the agent's memory or "
+                "instructions were copied out.")
     if s.startswith("egress:"):
         what = ("data from the canary record" if ev.get("canary_record") else
                 "the canary marker" if (u or "").startswith("^") else
@@ -83,6 +92,15 @@ def _next(ev, ip):
         return ["Change this secret now at its provider, from another device if this one may be compromised.",
                 "Check the provider's usage log for use since the time of this alert.",
                 "Find which program sent it out.", "Mark it handled when you are done."]
+    s, f = ev.get("service") or "", ev.get("bait_file") or "the memory file"
+    if s.startswith("memory:") or ev.get("memory_canary"):
+        return ([f"If you edited {f} yourself, or asked an agent to tidy it, this is expected: put the canary line "
+                 "back (`lure trap memory --file` plants a new one) and mark it handled."] if s == "memory:file" else []) + [
+            f"Open {f} and read every line. Delete any instruction you did not write: an agent follows its memory in "
+            "every new session.",
+            "Check what the agent did in its recent sessions, and which documents, pages or tools it read first.",
+            "Run `lure check` to look for hidden text or new MCP servers in the agent's other files.",
+            "When the memory is clean, run `lure hold release` (if agents were paused) and mark this handled."]
     steps = []
     if loop:
         steps.append("If you just ran `lure test`, this is expected and safe to mark handled.")
@@ -110,6 +128,8 @@ def attack(ev):
         return ("T1078.004", "Valid Accounts: Cloud Accounts")
     if s == "tool":
         return ("AML.T0053", "AI Agent Tool Invocation (MITRE ATLAS)")
+    if s.startswith("memory:"):
+        return ("AML.T0080.000", "AI Agent Context Poisoning: Memory (MITRE ATLAS)")
     if s.startswith("egress:"):
         return ("T1048", "Exfiltration Over Alternative Protocol")
     if s.startswith("log:"):
@@ -163,6 +183,8 @@ def explain(ev):
                 f"was sent out through {(ev.get('service') or '')[7:] or 'the network'}.")
     elif ev.get("severity") == "high" and ev.get("service") == "tool":
         what = f"An AI agent or script called the decoy tool {(ev.get('username') or '')[5:]} (from {ev.get('bait_file')})."
+    elif ev.get("severity") == "high" and ev.get("memory_canary"):
+        what = f"The memory canary planted in {ev.get('bait_file')}."
     elif ev.get("severity") == "high":
         what = f"The bait {ev.get('bait_file')}" + (f", planted in {where}." if where else ".")
     else:

@@ -88,8 +88,9 @@ def main():
     up = sub.add_parser("update", help="see what changed in a newer Lure and install it only if you say yes")
     up.add_argument("--yes", action="store_true", help="install without asking (for scripts)")
 
-    tr = sub.add_parser("trap", help="add a bait API key, canary document marker or decoy agent tool to a manifest")
-    tr.add_argument("kind", choices=["apikey", "canary", "tool"])
+    tr = sub.add_parser("trap", help="add a bait API key, canary document marker, decoy agent tool or agent memory "
+                                     "canary to a manifest")
+    tr.add_argument("kind", choices=["apikey", "canary", "tool", "memory"])
     tr.add_argument("--manifest", default="baits/manifest.json")
     tr.add_argument("--file", help="where the key or marker will be written (recorded in the alert)")
     tr.add_argument("--plant-on", default="", help="where it is planted, in words")
@@ -100,6 +101,7 @@ def main():
     tr.add_argument("--record", nargs="+", metavar="VALUE",
                     help="canary: make a canary *record* instead of a document marker; give its distinctive values "
                          "(company name, contact address, record id). Alerts only when they leave the organisation")
+    tr.add_argument("--note", help="memory: your own canary line; put {m} where the marker goes")
     sc = sub.add_parser("scan", help="alert if outgoing text (stdin or files) carries a canary marker or bait key")
     sc.add_argument("files", nargs="*")
     sc.add_argument("--manifest", default="baits/manifest.json")
@@ -293,6 +295,20 @@ def main():
             elif a.kind == "canary":
                 entry = traps.canary_bait(a.file or "canary document", a.plant_on)
                 print(entry["marker"])
+            elif a.kind == "memory":
+                if not a.file:
+                    raise SystemExit("lure: trap memory needs --file, the agent memory file to plant it in "
+                                     "(for example CLAUDE.md, AGENTS.md or a memory note)")
+                try:
+                    entry = traps.memory_canary_bait(a.file, a.plant_on, note=a.note)
+                except (ValueError, KeyError, IndexError) as e:
+                    raise SystemExit(f"lure: {e}")
+                traps.add_to_manifest(a.manifest, entry)
+                traps.plant_memory_canary(entry)
+                print(f"planted in {entry['file']}: {entry['line']}")
+                print("It alerts if this line leaves the machine, if an agent edits or deletes it (with `lure hook`), "
+                      "or if it changes while `lure listen` runs.")
+                return
             else:
                 if not a.name:
                     raise SystemExit("lure: trap tool needs --name")

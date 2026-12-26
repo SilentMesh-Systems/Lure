@@ -49,6 +49,51 @@ Attackers often get in with a stolen VPN or jump-host login, then look for more 
 
 **New in 0.1.0b5:** Lure now [guards your real secrets](#guard-your-real-secrets-lure-guard) and [the AI agents on your machine](#traps-for-ai-agents), sends a [weekly digest](#still-listening) of everything that touched it, and tests itself every month with a [fire drill](#still-listening). Upgrade with `lure update`. Details in the [changelog](CHANGELOG.md).
 
+## Install
+
+| Channel | Command | Status |
+|---|---|---|
+| **pip / pipx** | `pipx install --pip-args=--pre silentmesh-lure` (or `pip install --pre silentmesh-lure` in a virtualenv) | live |
+| **uvx** (no install) | `uvx silentmesh-lure` | live |
+| **Docker** | `docker run --rm -it -v lure:/data ghcr.io/silentmesh-systems/lure --help` | from the next release |
+| **GitHub Action** | `uses: SilentMesh-Systems/Lure@v0` ([canary credentials in CI](#canary-credentials-in-ci-github-action)) | from the next release |
+| **Homebrew** (Linux; macOS preview) | `brew install silentmesh-systems/tap/lure` | after the tap is live |
+| **winget** (Windows) | `winget install SilentMesh.Lure` | planned: from the first release with `lure.exe` ([details](packaging/winget/README.md)) |
+
+The pip, uvx and Homebrew installs give you the `lure` command. In Docker, Lure runs as a non-root user and keeps
+its baits, manifest and alerts in `/data`; publish the listener ports you use, for example
+`docker run -d -v lure:/data -p 8080:8080 -p 3389:3389 ghcr.io/silentmesh-systems/lure listen`.
+
+### Canary credentials in CI (GitHub Action)
+
+A compromised dependency or action reads the job's environment and secret files, then uses or ships out what
+it finds. The action plants a bait API token (`$DEPLOY_API_TOKEN`, with `$DEPLOY_API_URL` pointing at a small
+Lure listener on the runner), and the last step fails the job if anything in it used the bait or if the bait
+turns up in files you name. No legitimate step uses it, so there are no false alarms from your own build.
+
+```yaml
+steps:
+  - uses: SilentMesh-Systems/Lure@v0          # first: plant the bait, start the listener
+    with:
+      webhook: ${{ secrets.LURE_WEBHOOK }}      # optional: alerts also go here as they happen
+  - uses: actions/checkout@v4
+  - run: npm ci && npm test                     # your usual steps
+  - uses: SilentMesh-Systems/Lure@v0          # last: report and fail the job on any bait use
+    if: always()
+    with:
+      mode: check
+      scan: dist/** logs/**                     # optional: the bait must not leak into these files
+```
+
+Inputs (all optional): `env-name`, `url-env-name`, `netrc` (also plant a bait `~/.netrc` login; off by default
+because some HTTP clients send it to every `127.0.0.1` port), `port` (default 18080, plus the next two),
+`webhook`, `scan`, `fail-on-alert` (default true), `version`, `telemetry` (default false in CI). Output: `alerts`. A full example is
+in [examples/ci-canary.yml](examples/ci-canary.yml). Linux and macOS runners.
+
+What it catches: anything in the job that tries the bait against the endpoint it was given, and the bait
+appearing in build output or artifacts. What it does not: a token that is only copied out and used later
+from somewhere else (the endpoint is the runner itself, gone when the job ends).
+
 ## Get started in three commands
 
 Install it with `pipx install --pip-args=--pre silentmesh-lure` (on Kali, Debian and Ubuntu plain `pip install` is refused; get pipx with `sudo apt install pipx`), or run it once with no install via `uvx silentmesh-lure`. From a cloned folder without installing, `python3 -m lure` works the same as `lure`. **On Windows**, type `py -m lure` wherever this page says `python3 -m lure`.

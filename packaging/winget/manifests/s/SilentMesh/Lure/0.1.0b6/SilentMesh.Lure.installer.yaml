@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+# NOT READY TO SUBMIT: Lure does not ship a Windows executable yet. This assumes the portable lure.exe
+# proposed in packaging/winget/README.md, attached to the GitHub release. Fill in InstallerSha256 from the
+# release's SHA256SUMS (and bump the version) for the first release that has it.
+PackageIdentifier: SilentMesh.Lure
+PackageVersion: 0.1.0b6
+InstallerType: portable
+Commands:
+  - lure
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/SilentMesh-Systems/Lure/releases/download/v0.1.0b6/lure-0.1.0b6-windows-x64.exe
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+ManifestType: installer
+ManifestVersion: 1.9.0

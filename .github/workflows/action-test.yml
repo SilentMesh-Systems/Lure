@@ -1,0 +1,58 @@
+name: action-test
+# Tests action.yml (the CI canary action) from this checkout: a clean job raises nothing,
+# and a job where a step uses the bait token is caught.
+on:
+  pull_request:
+    paths: [action.yml, .github/workflows/action-test.yml, lure/**]
+  push:
+    branches: [main]
+    paths: [action.yml, .github/workflows/action-test.yml, lure/**]
+permissions:
+  contents: read
+jobs:
+  clean:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          install-from: action
+          netrc: "true"
+      - name: an ordinary step that never touches the bait
+        run: test -n "$DEPLOY_API_TOKEN" && test -f ~/.netrc && echo build ok
+      - uses: ./
+        id: lure
+        if: always()
+        with:
+          mode: check
+      - name: expect no alert
+        run: test "${{ steps.lure.outputs.alerts }}" = 0
+
+  caught:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          install-from: action
+      - name: a "compromised" step tries the token it found in the environment
+        run: |
+          curl -s -m 5 -H "Authorization: Bearer $DEPLOY_API_TOKEN" "$DEPLOY_API_URL/v1/deploy" > /dev/null || true
+      - name: and leaks it into a build log
+        run: mkdir -p out && echo "token=$DEPLOY_API_TOKEN" > out/build.log
+      - uses: ./
+        id: lure
+        if: always()
+        with:
+          mode: check
+          scan: out/**/*.log
+          fail-on-alert: "false"
+      - name: expect both to be caught
+        run: |
+          echo "alerts: ${{ steps.lure.outputs.alerts }}"
+          test "${{ steps.lure.outputs.alerts }}" -ge 2

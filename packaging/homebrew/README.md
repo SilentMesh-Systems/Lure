@@ -14,7 +14,11 @@ Once the tap exists, people install with:
 brew install silentmesh-systems/tap/lure
 ```
 
-## To publish (founder approval needed; not done)
+## Published 26 Dec 2026
+
+The tap is live at https://github.com/SilentMesh-Systems/homebrew-tap; its own CI installs and tests the formula on Linux and macOS. The steps below are how it was set up.
+
+## Setup steps
 
 1. Create a public repository **`SilentMesh-Systems/homebrew-tap`** (the `homebrew-` prefix is required for
    the short `silentmesh-systems/tap` name). An empty repo with a README and the licence is enough.

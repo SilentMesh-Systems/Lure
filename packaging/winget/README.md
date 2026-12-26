@@ -5,15 +5,14 @@
 
 ## Blocker: Lure ships no Windows installer or executable yet
 
-winget installs only real installers (MSI, MSIX, EXE installers) or portable executables (a bare `.exe`, or a
+Lure 0.1.0b6 and earlier ship no exe. winget installs only real installers (MSI, MSIX, EXE installers) or portable executables (a bare `.exe`, or a
 zip containing one). It cannot install a Python wheel or run `pip`. Lure is released only as a wheel and an
-sdist on PyPI, so **these manifests cannot be submitted today**. The installer manifest points at a file that
+sdist on PyPI, so **these manifests cannot be submitted until the first release built with `windows-exe.yml`**. The installer manifest points at a file that
 does not exist yet, with a placeholder (all-zero) hash.
 
 ## Smallest route: a portable `lure.exe` built with PyInstaller
 
-- `lure_entry.py` is the entry point; `windows-exe.yml` is a **proposed** release workflow (not active: it is
-  outside `.github/workflows/`) that builds `lure-<version>-windows-x64.exe` on each published release, checks
+- `lure_entry.py` is the entry point; `.github/workflows/windows-exe.yml` (approved 26 Dec) builds `lure-<version>-windows-x64.exe` on each published release, checks
   it reports the right version, and attaches it and its `.sha256` to the GitHub release.
 - Checked locally on Windows 11 with PyInstaller 6.22.3 and Python 3.13: a one-file `lure.exe` of about 10 MB
   builds, runs `lure --version` (`lure v0.1.0b6 by SilentMesh`) and writes a bait set with `lure generate`.
@@ -22,8 +21,7 @@ does not exist yet, with a placeholder (all-zero) hash.
 
 ## To publish (founder approval needed; not done)
 
-1. Approve the exe: move `windows-exe.yml` into `.github/workflows/`. The next release then carries
-   `lure-<version>-windows-x64.exe`.
+1. Publish the next release: `windows-exe.yml` attaches `lure-<version>-windows-x64.exe` and its `.sha256`.
 2. In the three manifests, set `PackageVersion` (and the `InstallerUrl` / `ReleaseNotesUrl` version) to that
    release, set `InstallerSha256` from the attached `.sha256`, and move the folder to
    `manifests/s/SilentMesh/Lure/<version>/`.
@@ -32,7 +30,7 @@ does not exist yet, with a placeholder (all-zero) hash.
 4. Submit with `wingetcreate submit <folder>` (or a pull request to `microsoft/winget-pkgs`). A Microsoft
    reviewer and their automated malware scan check it; first submissions take a few days.
 
-## Risks to weigh before step 1
+## Risks
 
 - **Unsigned exe.** SmartScreen warns on first run, and PyInstaller one-file builds are a common antivirus
   false positive. A tool that writes files named `passwords_FINAL_v2.xlsx` may be flagged more readily.

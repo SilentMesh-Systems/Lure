@@ -47,8 +47,8 @@ inputs:
     description: "`pypi`, or `action` to install Lure from this action's own checkout (used by Lure's own CI)."
     default: pypi
   telemetry:
-    description: Send Lure's anonymous usage statistics (no IPs, hostnames or alert details). `false` sets LURE_NO_TELEMETRY=1.
-    default: "true"
+    description: Send Lure's anonymous usage statistics (no IPs, hostnames or alert details). Off by default in CI, where every run is a fresh install; `true` turns them on.
+    default: "false"
 
 outputs:
   alerts:

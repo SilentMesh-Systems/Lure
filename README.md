@@ -47,7 +47,7 @@ Attackers often get in with a stolen VPN or jump-host login, then look for more 
 | **Docker** | `docker run --rm -it -v lure:/data ghcr.io/silentmesh-systems/lure --help` | from the next release |
 | **GitHub Action** | `uses: SilentMesh-Systems/Lure@v0` ([canary credentials in CI](#canary-credentials-in-ci-github-action)) | from the next release |
 | **Homebrew** (Linux; macOS preview) | `brew install silentmesh-systems/tap/lure` | after the tap is live |
-| **winget** (Windows) | `winget install SilentMesh.Lure` | planned: needs a Windows `lure.exe` ([details](packaging/winget/README.md)) |
+| **winget** (Windows) | `winget install SilentMesh.Lure` | planned: from the first release with `lure.exe` ([details](packaging/winget/README.md)) |
 
 The pip, uvx and Homebrew installs give you the `lure` command. In Docker, Lure runs as a non-root user and keeps
 its baits, manifest and alerts in `/data`; publish the listener ports you use, for example
@@ -76,7 +76,7 @@ steps:
 
 Inputs (all optional): `env-name`, `url-env-name`, `netrc` (also plant a bait `~/.netrc` login; off by default
 because some HTTP clients send it to every `127.0.0.1` port), `port` (default 18080, plus the next two),
-`webhook`, `scan`, `fail-on-alert` (default true), `version`, `telemetry`. Output: `alerts`. A full example is
+`webhook`, `scan`, `fail-on-alert` (default true), `version`, `telemetry` (default false in CI). Output: `alerts`. A full example is
 in [examples/ci-canary.yml](examples/ci-canary.yml). Linux and macOS runners.
 
 What it catches: anything in the job that tries the bait against the endpoint it was given, and the bait

@@ -21,7 +21,6 @@ jobs:
       - uses: ./
         with:
           install-from: action
-          telemetry: "false"
           netrc: "true"
       - name: an ordinary step that never touches the bait
         run: test -n "$DEPLOY_API_TOKEN" && test -f ~/.netrc && echo build ok
@@ -41,7 +40,6 @@ jobs:
       - uses: ./
         with:
           install-from: action
-          telemetry: "false"
       - name: a "compromised" step tries the token it found in the environment
         run: |
           curl -s -m 5 -H "Authorization: Bearer $DEPLOY_API_TOKEN" "$DEPLOY_API_URL/v1/deploy" > /dev/null || true

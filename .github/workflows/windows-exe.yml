@@ -1,4 +1,3 @@
-# PROPOSED, NOT ACTIVE: move to .github/workflows/ once approved.
 # Builds a portable lure.exe with PyInstaller on each published release and attaches it, with its
 # checksum, to the release. That file is what the winget manifests in this folder point at.
 name: windows-exe

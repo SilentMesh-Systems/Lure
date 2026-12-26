@@ -56,8 +56,8 @@ Attackers often get in with a stolen VPN or jump-host login, then look for more 
 | **pip / pipx** | `pipx install --pip-args=--pre silentmesh-lure` (or `pip install --pre silentmesh-lure` in a virtualenv) | live |
 | **uvx** (no install) | `uvx silentmesh-lure` | live |
 | **Docker** | `docker run --rm -it -v lure:/data ghcr.io/silentmesh-systems/lure --help` | from the next release |
-| **GitHub Action** | `uses: SilentMesh-Systems/Lure@v0` ([canary credentials in CI](#canary-credentials-in-ci-github-action)) | from the next release |
-| **Homebrew** (Linux; macOS preview) | `brew install silentmesh-systems/tap/lure` | after the tap is live |
+| **GitHub Action** | `uses: SilentMesh-Systems/Lure@v0` ([canary credentials in CI](#canary-credentials-in-ci-github-action)) | live |
+| **Homebrew** (Linux; macOS preview) | `brew install silentmesh-systems/tap/lure` | live |
 | **winget** (Windows) | `winget install SilentMesh.Lure` | planned: from the first release with `lure.exe` ([details](packaging/winget/README.md)) |
 
 The pip, uvx and Homebrew installs give you the `lure` command. In Docker, Lure runs as a non-root user and keeps

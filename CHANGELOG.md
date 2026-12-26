@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- `lure demo` is now a one-command demo that needs no flags, config or setup, and works with nothing installed
+  (`uvx silentmesh-lure demo`). In about 10 seconds it plants a fake AWS key in a throwaway temp folder, plays an
+  attacker who reads it (nothing fires) and then uses it with a signed AWS request, shows the alert exactly as
+  Lure sends it, says what happened and why it matters, then stops the listener and deletes everything, even on
+  Ctrl+C. It ends with the next command for real protection. It runs the real trap, listener and alert code; the
+  listener binds to 127.0.0.1 only, and the demo makes no network calls and writes nothing outside its temp
+  folder, so it sends no usage statistics. The dashboard no longer opens by default: `lure demo --ui` opens it
+  (`--keep` and `--no-browser` still work).
 - `lure log mark-test`: label alerts you caused yourself (a test run, a demo you gave) as your own test. Triage,
   the AI read and the weekly digest then treat them like drills: no "one intruder moving" escalation and no agent
   step for them. Name alerts by id, or `--source ADDRESS` (optionally `--hours N`). It shows what would change and

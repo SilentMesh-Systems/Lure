@@ -854,7 +854,7 @@ def text_payload(url, title, text):
     return {"type": "heartbeat", "title": title, "message": text}
 
 
-async def _serve(alerter, service, port, parser, reply):
+async def _serve(alerter, service, port, parser, reply, host="0.0.0.0"):
     async def handle(reader, writer):
         peer = writer.get_extra_info("peername") or ("?", 0)
         sock = writer.get_extra_info("sockname") or ("?", port)
@@ -874,7 +874,7 @@ async def _serve(alerter, service, port, parser, reply):
             writer.close()
 
     try:
-        return await asyncio.start_server(handle, "0.0.0.0", port)
+        return await asyncio.start_server(handle, host, port)
     except OSError as e:
         raise SystemExit(f"lure: cannot listen on port {port} for {service} ({e.strerror}). "
                          "Is another listener already running? Pick free ports with --rdp, --http, "

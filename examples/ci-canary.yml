@@ -1,0 +1,22 @@
+# Copy to .github/workflows/ in your repository.
+# Lure plants a bait API token in the job's environment (and, if you like, ~/.netrc) and runs a small
+# listener on the runner. No legitimate step uses the bait, so if a compromised dependency, action or
+# script tries it, or it turns up in your build output, the job fails and says so.
+name: build
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: SilentMesh-Systems/Lure@v0          # first: plant the baits
+        with:
+          webhook: ${{ secrets.LURE_WEBHOOK }}      # optional: alerts also go here as they happen
+
+      - uses: actions/checkout@v4
+      - run: npm ci && npm test                     # your usual steps
+
+      - uses: SilentMesh-Systems/Lure@v0          # last: report and fail on any bait use
+        if: always()
+        with:
+          mode: check
+          scan: dist/** logs/**                     # optional: also fail if the bait leaked into these files

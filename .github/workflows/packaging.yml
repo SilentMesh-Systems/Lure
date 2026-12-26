@@ -1,0 +1,35 @@
+name: packaging
+# Checks the Homebrew formula in packaging/homebrew installs and passes its own test, without a tap repo:
+# it is copied into a throwaway local tap on the runner. Nothing is published.
+on:
+  pull_request:
+    paths: [packaging/homebrew/**, .github/workflows/packaging.yml]
+permissions:
+  contents: read
+jobs:
+  homebrew:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]   # macOS: install check only; Lure does not yet support macOS
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: install from a local tap
+        run: |
+          [ -x /home/linuxbrew/.linuxbrew/bin/brew ] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap-new --no-git silentmesh-systems/localtest
+          cp packaging/homebrew/Formula/lure.rb "$(brew --repository silentmesh-systems/localtest)/Formula/lure.rb"
+          brew install --verbose silentmesh-systems/localtest/lure
+          brew test silentmesh-systems/localtest/lure
+          LURE_NO_TELEMETRY=1 "$(brew --prefix)/bin/lure" --version
+      - name: audit (advisory)
+        continue-on-error: true
+        run: |
+          [ -x /home/linuxbrew/.linuxbrew/bin/brew ] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew audit --strict --online silentmesh-systems/localtest/lure

@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: SilentMesh.Lure
+PackageVersion: 0.1.0b6
+PackageLocale: en-US
+Publisher: SilentMesh Systems Private Limited
+PublisherUrl: https://www.silentmesh.me/
+PublisherSupportUrl: https://github.com/SilentMesh-Systems/Lure/issues
+PackageName: SilentMesh Lure
+PackageUrl: https://www.silentmesh.me/lure/
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/SilentMesh-Systems/Lure#licence
+ShortDescription: Planted credentials that give the attacker away. Alert on use, not on open.
+Description: |-
+  Lure plants fake credentials (bait files, API keys, canary documents and decoy tools for AI agents)
+  where an intruder would look, and alerts you the moment one is used. No agent, no dependencies,
+  and alerts go only to you.
+Moniker: lure
+Tags:
+  - security
+  - deception
+  - honeytoken
+  - canary
+  - blue-team
+  - mcp
+ReleaseNotesUrl: https://github.com/SilentMesh-Systems/Lure/releases/tag/v0.1.0b6
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

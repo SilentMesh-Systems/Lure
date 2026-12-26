@@ -1,0 +1,165 @@
+name: SilentMesh Lure canary credentials
+description: Plant bait credentials in a CI job and fail the job if anything in it tries to use them.
+author: SilentMesh Systems
+branding:
+  icon: alert-triangle
+  color: green
+
+# Two calls in one job:
+#   - uses: SilentMesh-Systems/Lure@v0                 # first step: plant baits, start a local listener
+#   ... your build, install and test steps ...
+#   - uses: SilentMesh-Systems/Lure@v0                 # last step: report, and fail the job on a bait use
+#     if: always()
+#     with:
+#       mode: check
+#
+# Works on Linux and macOS runners (bash and Python 3.9+, which GitHub-hosted runners have).
+
+inputs:
+  mode:
+    description: "`plant` (first step) or `check` (last step, with `if: always()`)."
+    default: plant
+  env-name:
+    description: Name of the bait token variable exported to the rest of the job.
+    default: DEPLOY_API_TOKEN
+  url-env-name:
+    description: Name of the variable that holds the bait endpoint (the local listener).
+    default: DEPLOY_API_URL
+  netrc:
+    description: Also write a bait login for 127.0.0.1 to ~/.netrc (only if none exists). Off by default because some HTTP clients send ~/.netrc logins to every 127.0.0.1 port, including your own test servers.
+    default: "false"
+  port:
+    description: Local listener port for the bait endpoint (HTTP). The next two ports are also used (RDP, OpenVPN baits).
+    default: "18080"
+  webhook:
+    description: Optional. POST each alert as JSON to this URL as it happens (Slack, Teams, ntfy, your SIEM). Pass it from a secret.
+    default: ""
+  scan:
+    description: "check mode, optional: files or globs (build output, logs, artifacts) to scan for the bait token; a hit is an alert."
+    default: ""
+  fail-on-alert:
+    description: check mode. Fail the job when an alert was raised.
+    default: "true"
+  version:
+    description: "pip version spec for silentmesh-lure, e.g. `==0.1.0b6`. Empty: the newest release."
+    default: ""
+  install-from:
+    description: "`pypi`, or `action` to install Lure from this action's own checkout (used by Lure's own CI)."
+    default: pypi
+  telemetry:
+    description: Send Lure's anonymous usage statistics (no IPs, hostnames or alert details). `false` sets LURE_NO_TELEMETRY=1.
+    default: "true"
+
+outputs:
+  alerts:
+    description: check mode. Number of alerts raised during the job.
+    value: ${{ steps.check.outputs.alerts }}
+
+runs:
+  using: composite
+  steps:
+    - name: Lure - plant baits and start the listener
+      if: inputs.mode == 'plant'
+      shell: bash
+      env:
+        LURE_ACTION_PATH: ${{ github.action_path }}
+        IN_ENV_NAME: ${{ inputs.env-name }}
+        IN_URL_ENV_NAME: ${{ inputs.url-env-name }}
+        IN_NETRC: ${{ inputs.netrc }}
+        IN_PORT: ${{ inputs.port }}
+        IN_WEBHOOK: ${{ inputs.webhook }}
+        IN_VERSION: ${{ inputs.version }}
+        IN_FROM: ${{ inputs.install-from }}
+        IN_TELEMETRY: ${{ inputs.telemetry }}
+      run: |
+        set -euo pipefail
+        d="${RUNNER_TEMP}/silentmesh-lure"
+        rm -rf "$d"; mkdir -p "$d"
+        [ "$IN_TELEMETRY" = false ] && export LURE_NO_TELEMETRY=1 && echo "LURE_NO_TELEMETRY=1" >> "$GITHUB_ENV"
+        py=python3; "$py" -c "" 2>/dev/null || py=python
+        "$py" -m venv "$d/venv"
+        bin="$d/venv/bin"; [ -d "$bin" ] || bin="$d/venv/Scripts"
+        if [ "$IN_FROM" = action ]; then src="$LURE_ACTION_PATH"; else src="silentmesh-lure${IN_VERSION}"; fi
+        "$bin/python" -m pip install --quiet --disable-pip-version-check --pre "$src"
+        lure="$bin/lure"
+        "$lure" --version
+
+        port="$IN_PORT"; rdp=$((port + 1)); ovpn=$((port + 2))
+        printf '{"listener": "127.0.0.1", "site": "ci", "profile": "it", "ports": {"http": %s, "rdp": %s}, "baits": []}\n' "$port" "$rdp" > "$d/manifest.json"
+        where="CI job ${GITHUB_REPOSITORY}/${GITHUB_WORKFLOW} run ${GITHUB_RUN_ID}"
+        "$lure" trap apikey --manifest "$d/manifest.json" --file "env $IN_ENV_NAME" \
+          --plant-on "$where" --endpoint "http://127.0.0.1:$port" > "$d/key.json"
+        key=$("$bin/python" -c "import json,sys;print(json.load(open(sys.argv[1]))['key_id'])" "$d/key.json")
+        secret=$("$bin/python" -c "import json,sys;print(json.load(open(sys.argv[1]))['secret'])" "$d/key.json")
+        rm -f "$d/key.json"
+
+        {
+          echo "$IN_ENV_NAME=$key"
+          echo "$IN_URL_ENV_NAME=http://127.0.0.1:$port"
+          echo "LURE_CI_DIR=$d"
+          echo "LURE_CI_BIN=$bin"
+        } >> "$GITHUB_ENV"
+
+        netrc_planted=no
+        if [ "$IN_NETRC" = true ] && [ ! -e "$HOME/.netrc" ]; then
+          printf 'machine 127.0.0.1\n  login %s\n  password %s\n' "$key" "$secret" > "$HOME/.netrc"
+          chmod 600 "$HOME/.netrc"; netrc_planted=yes
+          echo "$HOME/.netrc" > "$d/netrc-planted"
+        fi
+
+        args=(listen --manifest "$d/manifest.json" --log "$d/alerts.jsonl" --http "$port" --rdp "$rdp" --openvpn "$ovpn"
+              --no-update-check --heartbeat-days 0 --drill-days 0 --agent-watch-minutes 0)
+        [ -n "$IN_WEBHOOK" ] && args+=(--webhook "$IN_WEBHOOK")
+        nohup "$lure" "${args[@]}" > "$d/listener.log" 2>&1 &
+        echo $! > "$d/listener.pid"
+        for _ in $(seq 1 50); do grep -q '^listening:' "$d/listener.log" && break; sleep 0.2; done
+        grep -q '^listening:' "$d/listener.log" || { cat "$d/listener.log"; echo "::error::Lure listener did not start"; exit 1; }
+        echo "Lure: bait token in \$$IN_ENV_NAME (endpoint \$$IN_URL_ENV_NAME), ~/.netrc bait: $netrc_planted. Listener on 127.0.0.1:$port."
+        echo "Anything in this job that presents the bait is reported by the check step."
+
+    - name: Lure - check for bait use
+      id: check
+      if: inputs.mode == 'check'
+      shell: bash
+      env:
+        IN_SCAN: ${{ inputs.scan }}
+        IN_FAIL: ${{ inputs.fail-on-alert }}
+      run: |
+        set -uo pipefail
+        d="${LURE_CI_DIR:-${RUNNER_TEMP}/silentmesh-lure}"
+        bin="${LURE_CI_BIN:-$d/venv/bin}"
+        if [ ! -f "$d/manifest.json" ]; then
+          echo "::error::Lure check ran without the plant step earlier in this job (uses: SilentMesh-Systems/Lure with mode: plant)."
+          echo "alerts=0" >> "$GITHUB_OUTPUT"; exit 1
+        fi
+        if [ -n "$IN_SCAN" ]; then
+          shopt -s globstar nullglob
+          files=()
+          for g in $IN_SCAN; do for f in $g; do [ -f "$f" ] && files+=("$f"); done; done
+          if [ ${#files[@]} -gt 0 ]; then
+            "$bin/lure" scan --manifest "$d/manifest.json" --channel ci-output --log "$d/alerts.jsonl" "${files[@]}" > /dev/null || true
+          fi
+        fi
+        sleep 1   # let the listener write any alert still in flight
+        if [ -f "$d/listener.pid" ]; then kill "$(cat "$d/listener.pid")" 2>/dev/null || true; fi
+        if [ -f "$d/netrc-planted" ]; then rm -f "$(cat "$d/netrc-planted")"; fi
+        n=0; [ -f "$d/alerts.jsonl" ] && n=$(grep -c . "$d/alerts.jsonl" || true)
+        echo "alerts=$n" >> "$GITHUB_OUTPUT"
+        if [ "$n" = 0 ]; then
+          echo "Lure: no bait was used in this job."
+          echo "### Lure: no bait was used in this job" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        "$bin/python" - "$d/alerts.jsonl" <<'PY'
+        import json, os, sys
+        rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as s:
+            s.write(f"### Lure: {len(rows)} alert(s) in this job\n\nSomething in this job used a planted bait credential. "
+                    "No legitimate step uses it: check which step or dependency ran before this point.\n\n"
+                    "| time | service | source | why |\n|---|---|---|---|\n")
+            for r in rows:
+                s.write(f"| {r.get('time','')} | {r.get('service','')} | {r.get('source','')} | {r.get('why','')} |\n")
+        for r in rows:
+            print(f"::error title=Lure alert::{r.get('why','bait used')} ({r.get('service','')} from {r.get('source','')}, {r.get('time','')})")
+        PY
+        [ "$IN_FAIL" = true ] && exit 1 || exit 0

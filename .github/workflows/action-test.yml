@@ -43,7 +43,8 @@ jobs:
           install-from: action
           telemetry: "false"
       - name: a "compromised" step tries the token it found in the environment
-        run: curl -s -m 5 -H "Authorization: Bearer $DEPLOY_API_TOKEN" "$DEPLOY_API_URL/v1/deploy" > /dev/null || true
+        run: |
+          curl -s -m 5 -H "Authorization: Bearer $DEPLOY_API_TOKEN" "$DEPLOY_API_URL/v1/deploy" > /dev/null || true
       - name: and leaks it into a build log
         run: mkdir -p out && echo "token=$DEPLOY_API_TOKEN" > out/build.log
       - uses: ./
